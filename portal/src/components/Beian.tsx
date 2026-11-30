@@ -16,12 +16,16 @@ export default function Beian() {
       )}
       {site.police && (
         <Typography.Link
+          className="beian-police"
           type="secondary"
           href={`https://beian.mps.gov.cn/#/query/webSearch?code=${site.policeCode}`}
           target="_blank"
           rel="noreferrer"
         >
-          {site.police}
+          {site.hasPoliceIcon && site.policeIconUrl && (
+            <img src={site.policeIconUrl} alt="" className="beian-icon" />
+          )}
+          <span>{site.police}</span>
         </Typography.Link>
       )}
     </footer>

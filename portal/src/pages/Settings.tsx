@@ -150,6 +150,7 @@ function SiteSettings() {
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
+  const [policeIconBusy, setPoliceIconBusy] = useState(false);
 
   useEffect(() => {
     form.setFieldsValue({
@@ -208,6 +209,32 @@ function SiteSettings() {
     }
   }
 
+  async function uploadPoliceIcon(file: File) {
+    setPoliceIconBusy(true);
+    try {
+      const updated = await api.uploadPoliceIcon(file);
+      setSiteInfo(updated);
+      message.success("已更新公安备案图标");
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : "上传失败");
+    } finally {
+      setPoliceIconBusy(false);
+    }
+  }
+
+  async function removePoliceIcon() {
+    setPoliceIconBusy(true);
+    try {
+      const updated = await api.deletePoliceIcon();
+      setSiteInfo(updated);
+      message.success("已移除公安备案图标");
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : "操作失败");
+    } finally {
+      setPoliceIconBusy(false);
+    }
+  }
+
   return (
     <Flex vertical gap={16} style={{ maxWidth: 640 }}>
       <Card title="品牌与 Logo">
@@ -256,6 +283,36 @@ function SiteSettings() {
           </Form.Item>
           <Form.Item name="police" label="公安备案号">
             <Input maxLength={80} />
+          </Form.Item>
+          <Form.Item label="公安备案图标">
+            <Flex align="center" gap={12} wrap>
+              {site.hasPoliceIcon && site.policeIconUrl && (
+                <img
+                  src={site.policeIconUrl}
+                  alt=""
+                  style={{ width: 20, height: 20, objectFit: "contain" }}
+                />
+              )}
+              <Space>
+                <Upload
+                  accept=".png,.jpg,.jpeg,.webp,.svg"
+                  showUploadList={false}
+                  beforeUpload={(file) => {
+                    uploadPoliceIcon(file);
+                    return false;
+                  }}
+                >
+                  <Button icon={<UploadOutlined />} loading={policeIconBusy}>
+                    上传图标
+                  </Button>
+                </Upload>
+                {site.hasPoliceIcon && (
+                  <Button onClick={removePoliceIcon} disabled={policeIconBusy}>
+                    移除
+                  </Button>
+                )}
+              </Space>
+            </Flex>
           </Form.Item>
           <Form.Item name="terms" label="服务条款链接">
             <Input maxLength={512} />

@@ -41,7 +41,9 @@ body {
 .center > .beian { margin-block: 0; }
 
 /* 页面底部的备案号（components/Beian.tsx）：小字、次要颜色，窄屏上自动换行。 */
-.beian { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; padding: 12px 16px 16px; font-size: 12px; }
+.beian { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 16px; padding: 12px 16px 16px; font-size: 12px; }
+.beian-police { display: inline-flex; align-items: center; gap: 4px; }
+.beian-icon { width: 14px; height: 14px; object-fit: contain; flex: none; }
 .layout-content > .beian { margin-top: auto; }
 
 /* 内容区限宽居中，手机上两边留 16px。 */

@@ -254,7 +254,7 @@ permissions:
 
 ## 站点品牌设置与消息推送
 
-- **可视化站点设置**（`core/site.go`、`portal/src/pages/Settings.tsx`）：管理员在「设置 → 站点」可实时修改产品名称、上传自定义 Logo（PNG/JPEG/WebP 缩放重编码为 PNG，SVG 校验去脚本并以 `Content-Security-Policy: sandbox` 输出，保存在 `core-data/site/`）、备案号、政策链接与是否开放自助注册。`GET /api/platform/site` 优先返回数据库保存的值，未设置时回落到 `.env`；修改后同步更新顶栏字标、登录页标题、浏览器标签标题和图标。
+- **可视化站点设置**（`core/site.go`、`portal/src/pages/Settings.tsx`）：管理员在「设置 → 站点」可实时修改产品名称、上传自定义 Logo 与公安备案图标（PNG/JPEG/WebP 缩放重编码为 PNG，SVG 校验去脚本并以 `Content-Security-Policy: sandbox` 输出，保存在 `core-data/site/`）、备案号、政策链接与是否开放自助注册。`GET /api/platform/site` 优先返回数据库保存的值，未设置时回落到 `.env`；修改后同步更新顶栏字标、登录页标题、浏览器标签标题和图标以及底部公安备案图标。
 - **平台消息推送底座**（`core/notifications.go`、`portal/src/components/NotificationBell.tsx`）：
   - **站内通知与 SSE 实时推送**：`GET /api/platform/notifications/stream` 通过 Server-Sent Events 推送未读数与新通知（取消全局 30 秒写超时并带 `X-Accel-Buffering: no`）。门户顶栏铃铛实时显示未读角标与弹窗提醒，点击通知可按 `link` 直达对应平台页面或模块标签页。已读通知保留 30 天、未读保留 90 天自动清理。
   - **外部离线推送通道**：用户在「设置 → 消息推送」可添加个人推送通道（Bark、企业微信、飞书、钉钉、通用 Webhook），管理员还可添加系统级管理员通道，支持一键测试。用户在线（存在活跃 SSE 连接）时仅走站内实时提醒；离线且消息标记为 `urgent` 时异步触发外部推送。

@@ -32,10 +32,44 @@ const (
 	sitePrivacyKey       = "site_privacy_url"
 	siteLogoExtKey       = "site_logo_ext"
 	siteLogoVerKey       = "site_logo_ver"
+	sitePoliceIconExtKey = "site_police_icon_ext"
+	sitePoliceIconVerKey = "site_police_icon_ver"
 
 	maxSiteLogoUpload = 5 << 20
 	maxSiteLogoPixels = 16_000_000
 	maxSiteLogoDim    = 512
+	maxPoliceIconDim  = 128
+)
+
+type siteAsset struct {
+	baseName  string
+	extKey    string
+	verKey    string
+	formField string
+	label     string
+	urlPath   string
+	maxDim    int
+}
+
+var (
+	siteLogoAsset = siteAsset{
+		baseName:  "logo",
+		extKey:    siteLogoExtKey,
+		verKey:    siteLogoVerKey,
+		formField: "logo",
+		label:     "Logo",
+		urlPath:   "/api/platform/site/logo",
+		maxDim:    maxSiteLogoDim,
+	}
+	sitePoliceIconAsset = siteAsset{
+		baseName:  "police-icon",
+		extKey:    sitePoliceIconExtKey,
+		verKey:    sitePoliceIconVerKey,
+		formField: "icon",
+		label:     "公安备案图标",
+		urlPath:   "/api/platform/site/police-icon",
+		maxDim:    maxPoliceIconDim,
+	}
 )
 
 // site 是站点的公开配置，登录页、访客首页和门户顶栏都会读取。
@@ -47,12 +81,28 @@ type site struct {
 	ICP               string `json:"icp"`
 	Police            string `json:"police"`
 	PoliceCode        string `json:"policeCode"`
+	HasPoliceIcon     bool   `json:"hasPoliceIcon"`
+	PoliceIconURL     string `json:"policeIconUrl"`
 	AllowRegistration bool   `json:"allowRegistration"`
 	Terms             string `json:"terms"`
 	Privacy           string `json:"privacy"`
 }
 
 func (s *Server) siteDir() string { return filepath.Join(s.cfg.DataDir, "site") }
+
+func (s *Server) siteAssetURL(vals map[string]string, asset siteAsset) (bool, string) {
+	ext := vals[asset.extKey]
+	if (ext != "png" && ext != "svg") || s.cfg.DataDir == "" {
+		return false, ""
+	}
+	if _, err := os.Stat(filepath.Join(s.siteDir(), asset.baseName+"."+ext)); err != nil {
+		return false, ""
+	}
+	if ver := vals[asset.verKey]; ver != "" {
+		return true, asset.urlPath + "?v=" + ver
+	}
+	return true, asset.urlPath
+}
 
 func (s *Server) currentSite(ctx context.Context) (site, error) {
 	out := site{
@@ -67,6 +117,7 @@ func (s *Server) currentSite(ctx context.Context) (site, error) {
 		vals, err := s.store.SettingsByKeys(ctx,
 			siteNameKey, siteICPKey, sitePoliceKey, siteAllowRegisterKey,
 			siteTermsKey, sitePrivacyKey, siteLogoExtKey, siteLogoVerKey,
+			sitePoliceIconExtKey, sitePoliceIconVerKey,
 		)
 		if err != nil {
 			return out, err
@@ -89,19 +140,8 @@ func (s *Server) currentSite(ctx context.Context) (site, error) {
 		if v, ok := vals[sitePrivacyKey]; ok {
 			out.Privacy = v
 		}
-		if ext := vals[siteLogoExtKey]; ext == "png" || ext == "svg" {
-			if s.cfg.DataDir != "" {
-				if _, err := os.Stat(filepath.Join(s.siteDir(), "logo."+ext)); err == nil {
-					out.HasLogo = true
-					ver := vals[siteLogoVerKey]
-					if ver != "" {
-						out.LogoURL = "/api/platform/site/logo?v=" + ver
-					} else {
-						out.LogoURL = "/api/platform/site/logo"
-					}
-				}
-			}
-		}
+		out.HasLogo, out.LogoURL = s.siteAssetURL(vals, siteLogoAsset)
+		out.HasPoliceIcon, out.PoliceIconURL = s.siteAssetURL(vals, sitePoliceIconAsset)
 	}
 	out.PoliceCode = digits(out.Police)
 	return out, nil
@@ -206,7 +246,15 @@ func (s *Server) handleUpdateSite(w http.ResponseWriter, r *http.Request, _ *Use
 }
 
 func (s *Server) handleSiteLogo(w http.ResponseWriter, r *http.Request) {
-	ext, err := s.store.Setting(r.Context(), siteLogoExtKey)
+	s.serveSiteAsset(w, r, siteLogoAsset)
+}
+
+func (s *Server) handleSitePoliceIcon(w http.ResponseWriter, r *http.Request) {
+	s.serveSiteAsset(w, r, sitePoliceIconAsset)
+}
+
+func (s *Server) serveSiteAsset(w http.ResponseWriter, r *http.Request, asset siteAsset) {
+	ext, err := s.store.Setting(r.Context(), asset.extKey)
 	if err != nil {
 		internalError(w, err)
 		return
@@ -215,7 +263,7 @@ func (s *Server) handleSiteLogo(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	path := filepath.Join(s.siteDir(), "logo."+ext)
+	path := filepath.Join(s.siteDir(), asset.baseName+"."+ext)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		http.NotFound(w, r)
@@ -234,15 +282,23 @@ func (s *Server) handleSiteLogo(w http.ResponseWriter, r *http.Request) {
 var unsafeSVGPattern = regexp.MustCompile(`(?i)<\s*script|on[a-z]+\s*=|javascript:|<\s*foreignObject`)
 
 func (s *Server) handleUploadSiteLogo(w http.ResponseWriter, r *http.Request, _ *User) {
+	s.uploadSiteAsset(w, r, siteLogoAsset)
+}
+
+func (s *Server) handleUploadSitePoliceIcon(w http.ResponseWriter, r *http.Request, _ *User) {
+	s.uploadSiteAsset(w, r, sitePoliceIconAsset)
+}
+
+func (s *Server) uploadSiteAsset(w http.ResponseWriter, r *http.Request, asset siteAsset) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxSiteLogoUpload+1<<20)
-	file, _, err := r.FormFile("logo")
+	file, _, err := r.FormFile(asset.formField)
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
-			writeError(w, http.StatusRequestEntityTooLarge, "Logo 不能超过 5 MB")
+			writeError(w, http.StatusRequestEntityTooLarge, asset.label+"不能超过 5 MB")
 			return
 		}
-		writeError(w, http.StatusBadRequest, "请选择要上传的 Logo 图片")
+		writeError(w, http.StatusBadRequest, "请选择要上传的"+asset.label+"图片")
 		return
 	}
 	defer file.Close()
@@ -256,7 +312,7 @@ func (s *Server) handleUploadSiteLogo(w http.ResponseWriter, r *http.Request, _ 
 		return
 	}
 	if len(raw) > maxSiteLogoUpload {
-		writeError(w, http.StatusRequestEntityTooLarge, "Logo 不能超过 5 MB")
+		writeError(w, http.StatusRequestEntityTooLarge, asset.label+"不能超过 5 MB")
 		return
 	}
 
@@ -271,7 +327,7 @@ func (s *Server) handleUploadSiteLogo(w http.ResponseWriter, r *http.Request, _ 
 		ext = "svg"
 		outBytes = trimmed
 	} else {
-		encoded, err := encodeSiteLogoPNG(raw)
+		encoded, err := encodeSiteImagePNG(raw, asset.maxDim)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -284,7 +340,7 @@ func (s *Server) handleUploadSiteLogo(w http.ResponseWriter, r *http.Request, _ 
 		internalError(w, err)
 		return
 	}
-	target := filepath.Join(s.siteDir(), "logo."+ext)
+	target := filepath.Join(s.siteDir(), asset.baseName+"."+ext)
 	tmp := target + ".tmp"
 	if err := os.WriteFile(tmp, outBytes, 0o644); err != nil {
 		internalError(w, err)
@@ -299,16 +355,16 @@ func (s *Server) handleUploadSiteLogo(w http.ResponseWriter, r *http.Request, _ 
 	if ext == "svg" {
 		other = "png"
 	}
-	_ = os.Remove(filepath.Join(s.siteDir(), "logo."+other))
+	_ = os.Remove(filepath.Join(s.siteDir(), asset.baseName+"."+other))
 
 	verBytes := make([]byte, 6)
 	_, _ = rand.Read(verBytes)
 	ver := hex.EncodeToString(verBytes)
-	if err := s.store.SetSetting(r.Context(), siteLogoExtKey, ext); err != nil {
+	if err := s.store.SetSetting(r.Context(), asset.extKey, ext); err != nil {
 		internalError(w, err)
 		return
 	}
-	if err := s.store.SetSetting(r.Context(), siteLogoVerKey, ver); err != nil {
+	if err := s.store.SetSetting(r.Context(), asset.verKey, ver); err != nil {
 		internalError(w, err)
 		return
 	}
@@ -321,13 +377,21 @@ func (s *Server) handleUploadSiteLogo(w http.ResponseWriter, r *http.Request, _ 
 }
 
 func (s *Server) handleDeleteSiteLogo(w http.ResponseWriter, r *http.Request, _ *User) {
-	_ = os.Remove(filepath.Join(s.siteDir(), "logo.png"))
-	_ = os.Remove(filepath.Join(s.siteDir(), "logo.svg"))
-	if err := s.store.SetSetting(r.Context(), siteLogoExtKey, ""); err != nil {
+	s.deleteSiteAsset(w, r, siteLogoAsset)
+}
+
+func (s *Server) handleDeleteSitePoliceIcon(w http.ResponseWriter, r *http.Request, _ *User) {
+	s.deleteSiteAsset(w, r, sitePoliceIconAsset)
+}
+
+func (s *Server) deleteSiteAsset(w http.ResponseWriter, r *http.Request, asset siteAsset) {
+	_ = os.Remove(filepath.Join(s.siteDir(), asset.baseName+".png"))
+	_ = os.Remove(filepath.Join(s.siteDir(), asset.baseName+".svg"))
+	if err := s.store.SetSetting(r.Context(), asset.extKey, ""); err != nil {
 		internalError(w, err)
 		return
 	}
-	if err := s.store.SetSetting(r.Context(), siteLogoVerKey, ""); err != nil {
+	if err := s.store.SetSetting(r.Context(), asset.verKey, ""); err != nil {
 		internalError(w, err)
 		return
 	}
@@ -345,6 +409,10 @@ func looksLikeSVG(data []byte) bool {
 }
 
 func encodeSiteLogoPNG(raw []byte) ([]byte, error) {
+	return encodeSiteImagePNG(raw, maxSiteLogoDim)
+}
+
+func encodeSiteImagePNG(raw []byte, maxDim int) ([]byte, error) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil {
 		return nil, errors.New("仅支持 PNG、JPEG、WebP 或 SVG 图片")
@@ -358,13 +426,13 @@ func encodeSiteLogoPNG(raw []byte) ([]byte, error) {
 	}
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
-	if w > maxSiteLogoDim || h > maxSiteLogoDim {
+	if w > maxDim || h > maxDim {
 		if w >= h {
-			h = max(1, h*maxSiteLogoDim/w)
-			w = maxSiteLogoDim
+			h = max(1, h*maxDim/w)
+			w = maxDim
 		} else {
-			w = max(1, w*maxSiteLogoDim/h)
-			h = maxSiteLogoDim
+			w = max(1, w*maxDim/h)
+			h = maxDim
 		}
 		dst := image.NewNRGBA(image.Rect(0, 0, w, h))
 		draw.CatmullRom.Scale(dst, dst.Bounds(), img, b, draw.Over, nil)

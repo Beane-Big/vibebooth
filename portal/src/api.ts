@@ -175,6 +175,8 @@ export type SiteInfo = {
   icp: string;
   police: string;
   policeCode: string;
+  hasPoliceIcon: boolean;
+  policeIconUrl: string;
   allowRegistration: boolean;
   terms: string;
   privacy: string;
@@ -366,6 +368,12 @@ export const api = {
     return request<SiteInfo>("/api/platform/site/logo", { method: "POST", body: form });
   },
   deleteSiteLogo: () => request<SiteInfo>("/api/platform/site/logo", { method: "DELETE" }),
+  uploadPoliceIcon: (file: File) => {
+    const form = new FormData();
+    form.append("icon", file);
+    return request<SiteInfo>("/api/platform/site/police-icon", { method: "POST", body: form });
+  },
+  deletePoliceIcon: () => request<SiteInfo>("/api/platform/site/police-icon", { method: "DELETE" }),
   notifications: (unreadOnly = false) =>
     request<NotificationList>(`/api/platform/notifications${unreadOnly ? "?unread=1" : ""}`),
   markNotificationRead: (id: number) =>

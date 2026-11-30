@@ -8,6 +8,8 @@ const defaultSite: SiteInfo = {
   icp: "",
   police: "",
   policeCode: "",
+  hasPoliceIcon: false,
+  policeIconUrl: "",
   allowRegistration: true,
   terms: "",
   privacy: "",

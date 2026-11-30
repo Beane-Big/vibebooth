@@ -8,6 +8,8 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -79,5 +81,38 @@ func TestEncodeSiteLogoPNGAndSVGCheck(t *testing.T) {
 	}
 	if !unsafeSVGPattern.MatchString(`<svg><script>alert(1)</script></svg>`) {
 		t.Error("expected script in svg to be rejected")
+	}
+
+	iconOut, err := encodeSiteImagePNG(buf.Bytes(), maxPoliceIconDim)
+	if err != nil {
+		t.Fatalf("encodeSiteImagePNG police icon failed: %v", err)
+	}
+	iconCfg, _, err := image.DecodeConfig(bytes.NewReader(iconOut))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if iconCfg.Width != maxPoliceIconDim || iconCfg.Height != maxPoliceIconDim/2 {
+		t.Errorf("resized police icon = %dx%d, want %dx%d", iconCfg.Width, iconCfg.Height, maxPoliceIconDim, maxPoliceIconDim/2)
+	}
+}
+
+func TestSiteAssetURL(t *testing.T) {
+	dir := t.TempDir()
+	s := &Server{cfg: config{DataDir: dir}}
+	if err := os.MkdirAll(s.siteDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.siteDir(), "police-icon.png"), []byte("png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ok, u := s.siteAssetURL(map[string]string{
+		sitePoliceIconExtKey: "png",
+		sitePoliceIconVerKey: "abc123",
+	}, sitePoliceIconAsset)
+	if !ok || u != "/api/platform/site/police-icon?v=abc123" {
+		t.Errorf("siteAssetURL = (%v, %q), want (true, %q)", ok, u, "/api/platform/site/police-icon?v=abc123")
+	}
+	if ok, _ := s.siteAssetURL(map[string]string{sitePoliceIconExtKey: "svg"}, sitePoliceIconAsset); ok {
+		t.Error("expected missing svg file to return false")
 	}
 }
