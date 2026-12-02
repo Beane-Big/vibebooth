@@ -26,6 +26,7 @@ export default function Settings({ onBack }: { onBack: () => void }) {
     const limits = [
       { value: form.maxPackages, max: 50, label: "每个应用保留的软件包数" },
       { value: form.maxDays, max: 365, label: "保留天数" },
+      { value: form.maxStorageGB, max: 200, label: "软件包总空间上限（GB）" },
       { value: form.cacheGB, max: 100, label: "构建缓存上限（GB）" },
     ];
     const invalid = limits.find(
@@ -38,7 +39,7 @@ export default function Settings({ onBack }: { onBack: () => void }) {
     setBusy(true);
     try {
       setForm(await api.saveSettings(form));
-      setMessage("已保存，下一次构建开始生效。");
+      setMessage("已保存。");
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存失败");
     } finally {
@@ -101,6 +102,18 @@ export default function Settings({ onBack }: { onBack: () => void }) {
                   max={365}
                   value={form.maxDays}
                   onChange={(value) => set({ maxDays: value ?? 1 })}
+                />
+              </label>
+              <label className="field">
+                软件包总空间上限（GB）
+                <InputNumber
+                  style={{ width: "100%" }}
+                  precision={0}
+                  step={1}
+                  min={1}
+                  max={200}
+                  value={form.maxStorageGB}
+                  onChange={(value) => set({ maxStorageGB: value ?? 1 })}
                 />
               </label>
               <label className="field">

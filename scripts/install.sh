@@ -458,6 +458,9 @@ else
   fi
 fi
 
+# 清理平台重建或拉取新镜像后产生的悬空镜像，避免长期堆积并锁住构建缓存。
+"${DOCKER_CMD[@]}" image prune -f >/dev/null 2>&1 || true
+
 # 5. 输出访问地址与初始账号信息
 LAN_IP=""
 if [ "$OS_NAME" = "Darwin" ]; then

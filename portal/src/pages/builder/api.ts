@@ -22,8 +22,8 @@ export type Build = {
   installAfter?: boolean;
 };
 
-// 保留规则：每个模块成功和失败的构建各留最近 maxPackages 个，超过 maxDays 天的删除。
-export type Rules = { maxPackages: number; maxDays: number };
+// 保留规则：每个模块成功和失败的构建各留最近 maxPackages 个，超过 maxDays 天或超出总空间上限的删除。
+export type Rules = { maxPackages: number; maxDays: number; maxStorageGB?: number };
 
 export type BuildDiagnosis = {
   category?: string;
@@ -42,6 +42,7 @@ export type BuildDetail = {
 export type Settings = {
   maxPackages: number;
   maxDays: number;
+  maxStorageGB: number;
   cacheGB: number;
   buildArgs: BuildArg[]; // 构建时只传给 Dockerfile 里用 ARG 声明了的那几个
 };

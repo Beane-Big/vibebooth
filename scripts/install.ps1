@@ -1,4 +1,4 @@
-﻿# Vibebooth 一键安装与升级脚本（Windows PowerShell 5.1 / 7+）
+# Vibebooth 一键安装与升级脚本（Windows PowerShell 5.1 / 7+）
 #
 # 支持两种运行方式：
 #   1. 无需提前下载代码，直接在 PowerShell 中一条命令安装：
@@ -380,6 +380,9 @@ if ($FromSource) {
         Start-FromSource
     }
 }
+
+# 清理平台重建或拉取新镜像后产生的悬空镜像，避免长期堆积并锁住构建缓存。
+Invoke-Native -File "docker" -ArgsList @("image", "prune", "-f") | Out-Null
 
 # 5. 获取局域网 IP 并输出访问信息
 $LanIp = ""

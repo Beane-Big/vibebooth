@@ -245,18 +245,58 @@ func TestValidateSettings(t *testing.T) {
 		t.Errorf("默认设置应该合法: %s", msg)
 	}
 	bad := []Settings{
-		{MaxPackages: 0, MaxDays: 30, CacheGB: 5},
-		{MaxPackages: 5, MaxDays: 0, CacheGB: 5},
-		{MaxPackages: 5, MaxDays: 30, CacheGB: 0},
-		{MaxPackages: 5, MaxDays: 30, CacheGB: 5, BuildArgs: []BuildArg{{"1BAD", "x"}}},
-		{MaxPackages: 5, MaxDays: 30, CacheGB: 5, BuildArgs: []BuildArg{{"GOPROXY", "a b"}}},
-		{MaxPackages: 5, MaxDays: 30, CacheGB: 5, BuildArgs: []BuildArg{{"GOPROXY", ""}}},
-		{MaxPackages: 5, MaxDays: 30, CacheGB: 5, BuildArgs: []BuildArg{{"A", "1"}, {"A", "2"}}},
+		{MaxPackages: 0, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5},
+		{MaxPackages: 5, MaxDays: 0, MaxStorageGB: 3, CacheGB: 5},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 0, CacheGB: 5},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 0},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, BuildArgs: []BuildArg{{"1BAD", "x"}}},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, BuildArgs: []BuildArg{{"GOPROXY", "a b"}}},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, BuildArgs: []BuildArg{{"GOPROXY", ""}}},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, BuildArgs: []BuildArg{{"A", "1"}, {"A", "2"}}},
 	}
 	for _, st := range bad {
 		if validateSettings(st) == "" {
 			t.Errorf("%+v 应该被拒绝", st)
 		}
+	}
+}
+
+func TestOverStorageLimit(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	add := func(size int64) int64 {
+		b := &Build{ModuleID: "vocab", ModuleName: "vocab", Version: "0.1.0", CreatedBy: "t"}
+		if err := store.Add(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Finish(ctx, b.ID, nil, "", size); err != nil {
+			t.Fatal(err)
+		}
+		return b.ID
+	}
+	b1 := add(1 << 30) // 1 GB（最旧）
+	b2 := add(2 << 30) // 2 GB
+	b3 := add(2 << 30) // 2 GB（最新）
+
+	// 上限 3 GB：保留最新的 b3（2 GB），加上 b2 就 4 GB 超了，加上 b1 也正好 3 GB 放得下，因此 b2 被淘汰、b1 和 b3 保留；
+	// 如果上限是 1 GB：最新包 b3（2 GB）即使单包超上限也会保留，b1 和 b2 都被淘汰。
+	got3, err := store.OverStorageLimit(ctx, 3<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []int64{b2}; !slices.Equal(got3, want) {
+		t.Fatalf("OverStorageLimit(3GB) = %v, want %v", got3, want)
+	}
+	got1, err := store.OverStorageLimit(ctx, 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got1)
+	if want := []int64{b1, b2}; !slices.Equal(got1, want) {
+		t.Fatalf("OverStorageLimit(1GB) = %v, want %v (newest %d kept)", got1, want, b3)
 	}
 }
 

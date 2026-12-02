@@ -350,7 +350,11 @@ func (h *handlers) rules(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]int{"maxPackages": st.MaxPackages, "maxDays": st.MaxDays})
+	writeJSON(w, http.StatusOK, map[string]int{
+		"maxPackages":  st.MaxPackages,
+		"maxDays":      st.MaxDays,
+		"maxStorageGB": st.MaxStorageGB,
+	})
 }
 
 func (h *handlers) find(w http.ResponseWriter, r *http.Request) (*Build, bool) {
@@ -386,6 +390,9 @@ func (h *handlers) saveSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "格式错误")
 		return
 	}
+	if st.MaxStorageGB == 0 {
+		st.MaxStorageGB = defaultSettings.MaxStorageGB
+	}
 	st.BuildArgs = cleanBuildArgs(st.BuildArgs)
 	if msg := validateSettings(st); msg != "" {
 		writeError(w, http.StatusBadRequest, msg)
@@ -395,6 +402,7 @@ func (h *handlers) saveSettings(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
+	go h.builder.cleanup(context.Background())
 	writeJSON(w, http.StatusOK, st)
 }
 
@@ -416,6 +424,8 @@ func validateSettings(st Settings) string {
 		return "每个模块保留的软件包数要在 1 到 50 之间"
 	case st.MaxDays < 1 || st.MaxDays > 365:
 		return "保留天数要在 1 到 365 之间"
+	case st.MaxStorageGB < 1 || st.MaxStorageGB > 200:
+		return "软件包总空间上限要在 1 到 200 GB 之间"
 	case st.CacheGB < 1 || st.CacheGB > 100:
 		return "构建缓存上限要在 1 到 100 GB 之间"
 	case len(st.BuildArgs) > maxBuildArgs:

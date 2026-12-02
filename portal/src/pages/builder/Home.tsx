@@ -541,7 +541,9 @@ export default function Home({ onSettings }: { onSettings: () => void }) {
             {rules && (
               <Typography.Text type="secondary">
                 每个应用的成功和失败记录各保留最近 {rules.maxPackages} 个，超过{" "}
-                {rules.maxDays} 天的自动删除，软件包和日志一起删除。
+                {rules.maxDays} 天
+                {rules.maxStorageGB ? `或总计超过 ${rules.maxStorageGB} GB ` : ""}
+                的自动删除，软件包和日志一起删除。
               </Typography.Text>
             )}
           </div>

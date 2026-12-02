@@ -3,10 +3,17 @@
 # 安装、升级、卸载模块都不用重启平台。
 name: home-platform
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   traefik:
     image: traefik:v3.6
     restart: unless-stopped
+    logging: *default-logging
     command:
       - --providers.docker=true
       - --providers.docker.endpoint=tcp://socket-proxy:2375
@@ -25,6 +32,7 @@ services:
   socket-proxy:
     image: tecnativa/docker-socket-proxy:v0.4.1
     restart: unless-stopped
+    logging: *default-logging
     environment:
       CONTAINERS: 1
       # 部分环境（如未开 IPv6 的 WSL2）监听 IPv6 会启动失败。
@@ -36,6 +44,7 @@ services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_USER: platform
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 中设置 POSTGRES_PASSWORD}
@@ -54,6 +63,7 @@ services:
       args:
         GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
     restart: unless-stopped
+    logging: *default-logging
     environment:
       DATABASE_URL: postgres://platform:${POSTGRES_PASSWORD}@postgres:5432/platform
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
@@ -88,6 +98,7 @@ services:
       args:
         NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
     restart: unless-stopped
+    logging: *default-logging
     labels:
       - traefik.enable=true
       # 未被任何模块认领的 /api/ 请求应返回 404，而不是门户页面。
@@ -102,6 +113,7 @@ services:
       args:
         GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
     restart: unless-stopped
+    logging: *default-logging
     environment:
       DOCKER_HOST: tcp://installer-proxy:2375
       DATABASE_URL: postgres://platform:${POSTGRES_PASSWORD}@postgres:5432/platform
@@ -130,6 +142,7 @@ services:
       args:
         GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
     restart: unless-stopped
+    logging: *default-logging
     environment:
       DOCKER_HOST: tcp://build-proxy:2375
       GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
@@ -150,6 +163,7 @@ services:
   installer-proxy:
     image: tecnativa/docker-socket-proxy:v0.4.1
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POST: 1
       CONTAINERS: 1
@@ -170,6 +184,7 @@ services:
       args:
         GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
     restart: unless-stopped
+    logging: *default-logging
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [build]

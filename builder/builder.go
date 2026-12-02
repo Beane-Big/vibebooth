@@ -392,6 +392,15 @@ func (b *builder) cleanup(ctx context.Context) {
 			slog.Error("清理构建失败", "id", id, "err", err)
 		}
 	}
+	overIDs, err := b.store.OverStorageLimit(ctx, int64(settings.MaxStorageGB)<<30)
+	if err != nil {
+		slog.Error("检查软件包总空间上限失败", "err", err)
+	}
+	for _, id := range overIDs {
+		if err := b.remove(ctx, id); err != nil {
+			slog.Error("按空间上限清理构建失败", "id", id, "err", err)
+		}
+	}
 	reclaimed, err := b.docker.pruneCache(ctx, int64(settings.CacheGB)<<30)
 	if err != nil {
 		slog.Error("清理构建缓存失败", "err", err)

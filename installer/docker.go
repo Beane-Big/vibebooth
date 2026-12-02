@@ -54,22 +54,53 @@ func (d Docker) RemoveImages(ctx context.Context, log io.Writer, images []string
 	d.run(ctx, log, nil, append([]string{"image", "rm"}, images...)...)
 }
 
-// RemoveOldImages 删除模块旧版本的镜像，只保留当前版本，避免每次升级都多占一份磁盘。
+// RemoveOldImages 删除模块旧版本和已移除服务的镜像，只保留 keep 里的当前版本，避免每次升级都多占一份磁盘。
 // 改名前用 hp- 前缀的旧镜像也一起删掉。
-func (d Docker) RemoveOldImages(ctx context.Context, log io.Writer, keep []string) {
-	repo := func(image string) string { return image[:strings.LastIndex(image, ":")] }
+func (d Docker) RemoveOldImages(ctx context.Context, log io.Writer, keep, previous []string) {
+	keepSet := make(map[string]bool, len(keep))
+	repos := make(map[string]bool, len(keep)+len(previous))
+	addRepo := func(image string) {
+		idx := strings.LastIndex(image, ":")
+		if idx <= 0 {
+			return
+		}
+		r := image[:idx]
+		repos[r] = true
+		if strings.HasPrefix(r, modpkg.ImagePrefix) {
+			repos[modpkg.LegacyImagePrefix+strings.TrimPrefix(r, modpkg.ImagePrefix)] = true
+		}
+	}
 	for _, image := range keep {
-		legacy := modpkg.LegacyImagePrefix + strings.TrimPrefix(repo(image), modpkg.ImagePrefix)
-		for _, r := range []string{repo(image), legacy} {
-			out, err := exec.CommandContext(ctx, "docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}", r).Output()
-			if err != nil {
-				continue
-			}
-			for _, old := range strings.Fields(string(out)) {
-				if old != image && !strings.HasSuffix(old, ":<none>") {
-					d.run(ctx, log, nil, "image", "rm", old)
-				}
-			}
+		keepSet[image] = true
+		addRepo(image)
+	}
+	for _, image := range previous {
+		addRepo(image)
+	}
+	for r := range repos {
+		out, err := exec.CommandContext(ctx, "docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}", r).Output()
+		if err != nil {
+			continue
+		}
+		for _, old := range selectOldImages(strings.Fields(string(out)), keepSet) {
+			d.run(ctx, log, nil, "image", "rm", old)
 		}
 	}
 }
+
+func selectOldImages(found []string, keep map[string]bool) []string {
+	var remove []string
+	for _, old := range found {
+		if old == "" || keep[old] || strings.HasSuffix(old, ":<none>") {
+			continue
+		}
+		remove = append(remove, old)
+	}
+	return remove
+}
+
+// PruneDanglingImages 清理无标签（<none>）悬空镜像，避免同版本重装或升级后长期占用磁盘并锁住构建缓存。
+func (d Docker) PruneDanglingImages(ctx context.Context, log io.Writer) {
+	d.run(ctx, log, nil, "image", "prune", "-f")
+}
+

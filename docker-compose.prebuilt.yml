@@ -2,10 +2,17 @@
 # 通过 .env 中的 VIBEBOOTH_IMAGE_PREFIX 和 VIBEBOOTH_VERSION 可切换镜像源或固定版本。
 name: home-platform
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   traefik:
     image: traefik:v3.6
     restart: unless-stopped
+    logging: *default-logging
     command:
       - --providers.docker=true
       - --providers.docker.endpoint=tcp://socket-proxy:2375
@@ -18,15 +25,11 @@ services:
       - "${PUBLIC_PORT:-8080}:80"
     networks: [default, socket]
     depends_on: [socket-proxy]
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
 
   socket-proxy:
     image: tecnativa/docker-socket-proxy:v0.4.1
     restart: unless-stopped
+    logging: *default-logging
     environment:
       CONTAINERS: 1
       DISABLE_IPV6: 1
@@ -37,6 +40,7 @@ services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_USER: platform
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 中设置 POSTGRES_PASSWORD}
@@ -51,6 +55,7 @@ services:
   core:
     image: ${VIBEBOOTH_IMAGE_PREFIX:-ghcr.io/beane-big/vibebooth}-core:${VIBEBOOTH_VERSION:-latest}
     restart: unless-stopped
+    logging: *default-logging
     environment:
       DATABASE_URL: postgres://platform:${POSTGRES_PASSWORD}@postgres:5432/platform
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
@@ -79,6 +84,7 @@ services:
   portal:
     image: ${VIBEBOOTH_IMAGE_PREFIX:-ghcr.io/beane-big/vibebooth}-portal:${VIBEBOOTH_VERSION:-latest}
     restart: unless-stopped
+    logging: *default-logging
     labels:
       - traefik.enable=true
       - traefik.http.routers.portal.rule=PathPrefix(`/`) && !PathPrefix(`/api/`)
@@ -88,6 +94,7 @@ services:
   installer:
     image: ${VIBEBOOTH_IMAGE_PREFIX:-ghcr.io/beane-big/vibebooth}-installer:${VIBEBOOTH_VERSION:-latest}
     restart: unless-stopped
+    logging: *default-logging
     environment:
       DOCKER_HOST: tcp://installer-proxy:2375
       DATABASE_URL: postgres://platform:${POSTGRES_PASSWORD}@postgres:5432/platform
@@ -110,6 +117,7 @@ services:
   builder:
     image: ${VIBEBOOTH_IMAGE_PREFIX:-ghcr.io/beane-big/vibebooth}-builder:${VIBEBOOTH_VERSION:-latest}
     restart: unless-stopped
+    logging: *default-logging
     environment:
       DOCKER_HOST: tcp://build-proxy:2375
       GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
@@ -128,6 +136,7 @@ services:
   installer-proxy:
     image: tecnativa/docker-socket-proxy:v0.4.1
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POST: 1
       CONTAINERS: 1
@@ -143,6 +152,7 @@ services:
   build-proxy:
     image: ${VIBEBOOTH_IMAGE_PREFIX:-ghcr.io/beane-big/vibebooth}-build-proxy:${VIBEBOOTH_VERSION:-latest}
     restart: unless-stopped
+    logging: *default-logging
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [build]

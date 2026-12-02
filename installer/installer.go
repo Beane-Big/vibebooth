@@ -19,6 +19,7 @@ import (
 
 	"github.com/Beane-Big/vibebooth/packages/manifest"
 	"github.com/Beane-Big/vibebooth/packages/modpkg"
+	"gopkg.in/yaml.v3"
 )
 
 // Installer 管理模块卷里的已安装模块。每个模块一个目录：module.yaml、生成的 compose.yaml、图标。
@@ -192,12 +193,41 @@ func (in *Installer) Install(ctx context.Context, zipPath string, allowPrivilege
 		return nil, err
 	}
 
+	var prevImages []string
+	if upgrading {
+		prevImages = composeImages(filepath.Join(in.moduleDir(m.ID), modpkg.ComposeFile))
+	}
 	if err := replaceDir(staging, in.moduleDir(m.ID)); err != nil {
 		return nil, err
 	}
-	in.docker.RemoveOldImages(ctx, log, c.Images())
+	in.docker.RemoveOldImages(ctx, log, c.Images(), prevImages)
+	in.docker.PruneDanglingImages(ctx, log)
 	fmt.Fprintf(log, "%s %s 已就绪，几秒后出现在门户里\n", m.ID, m.Version)
 	return m, nil
+}
+
+// composeImages 从已生成的 compose.yaml 里读出所有服务的镜像名，升级时用来清掉新版本不再包含的旧服务镜像。
+func composeImages(path string) []string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var doc struct {
+		Services map[string]struct {
+			Image string `yaml:"image"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil
+	}
+	var images []string
+	for _, svc := range doc.Services {
+		if svc.Image != "" {
+			images = append(images, svc.Image)
+		}
+	}
+	sort.Strings(images)
+	return images
 }
 
 func writeModuleDir(dir string, pkg *modpkg.Package, rendered []byte) error {
@@ -298,11 +328,14 @@ func (in *Installer) Uninstall(ctx context.Context, id string, purge bool, log i
 	if err := os.Rename(in.moduleDir(id), removing); err != nil {
 		return err
 	}
+	prevImages := composeImages(filepath.Join(removing, modpkg.ComposeFile))
 	if err := in.docker.Down(ctx, log, modpkg.ProjectName(id), filepath.Join(removing, modpkg.ComposeFile), purge); err != nil {
 		// 容器没删干净时把目录放回去，模块仍显示为已安装，可以再试一次。
 		os.Rename(removing, in.moduleDir(id))
 		return err
 	}
+	in.docker.RemoveOldImages(ctx, log, nil, prevImages)
+	in.docker.PruneDanglingImages(ctx, log)
 	if purge {
 		fmt.Fprintf(log, "%s 已卸载，数据已删除\n", id)
 	} else {

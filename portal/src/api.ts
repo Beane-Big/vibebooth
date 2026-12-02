@@ -258,6 +258,17 @@ export type BackupList = {
   items: BackupRecord[];
 };
 
+export type OrphanVolume = {
+  name: string;
+  moduleId: string;
+};
+
+export type StorageSummary = {
+  danglingImageCount: number;
+  danglingImageBytes: number;
+  orphanVolumes: OrphanVolume[];
+};
+
 // 活跃度统计（只有管理员能看），见 core/stats.go。app 是 portal（首页）、portal:<自带应用 id> 或模块 id；
 // name 只有已安装的模块才有，自带应用的名称由门户自己填，已卸载的模块显示 id。日期都按服务器设置的时区算。
 export type StatsDays = 7 | 30 | 90;
@@ -468,6 +479,15 @@ export const api = {
     form.append("password", password);
     return request<{ started: boolean }>("/api/platform/installer/backups/restore", { method: "POST", body: form });
   },
+
+  // 存储管理（仅管理员）
+  storage: () => request<StorageSummary>("/api/platform/installer/storage"),
+  pruneDanglingImages: () =>
+    request<{ removed: number; reclaimed: number }>("/api/platform/installer/storage/prune-images", { method: "POST" }),
+  deleteOrphanVolume: (name: string) =>
+    request<void>(`/api/platform/installer/storage/volumes/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  pruneBuildCache: () =>
+    request<{ reclaimed: number }>("/api/platform/builder/cache/prune", { method: "POST" }),
 
   // 主题：登录用户能列出全部主题；游客只会收到平台默认主题。安装和卸载要有“应用管理”权限。
   themes: () => request<ThemeInfo[]>("/api/platform/themes"),

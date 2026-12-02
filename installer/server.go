@@ -47,6 +47,9 @@ func (s *server) routes(verifier *auth.Verifier) http.Handler {
 		api.HandleFunc("DELETE /api/platform/installer/backups/{id}", requireAdminRole(s.deleteBackup))
 		api.HandleFunc("POST /api/platform/installer/backups/restore", requireAdminRole(s.restoreBackup))
 	}
+	api.HandleFunc("GET /api/platform/installer/storage", requireAdminRole(s.getStorage))
+	api.HandleFunc("POST /api/platform/installer/storage/prune-images", requireAdminRole(s.pruneImages))
+	api.HandleFunc("DELETE /api/platform/installer/storage/volumes/{name}", requireAdminRole(s.deleteOrphanVolume))
 	return verifier.Middleware(requireModulesPerm(api))
 }
 
