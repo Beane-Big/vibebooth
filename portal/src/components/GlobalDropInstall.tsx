@@ -20,8 +20,12 @@ import { useInstallContext } from "../installContext";
 import IosInstallOverlay, { installPhaseLabel } from "./IosInstallOverlay";
 import { inspectDroppedZip, type InspectedZip } from "../zipInspect";
 
+const APP_DRAG_MIME = "application/x-vibebooth-app";
+
 function isFileDrag(e: DragEvent): boolean {
-  return Boolean(e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files"));
+  if (!e.dataTransfer) return false;
+  const types = Array.from(e.dataTransfer.types);
+  return types.includes("Files") && !types.includes(APP_DRAG_MIME);
 }
 
 function isLocalDropTarget(target: EventTarget | null): boolean {
@@ -128,8 +132,15 @@ export default function GlobalDropInstall({
   useEffect(() => {
     if (!canInstall) return;
 
+    let internalDrag = false;
+
+    const handleDragStart = () => {
+      internalDrag = true;
+      setDragging(false);
+    };
+
     const handleDragEnter = (e: DragEvent) => {
-      if (!isFileDrag(e)) return;
+      if (internalDrag || !isFileDrag(e)) return;
       if (isLocalDropTarget(e.target)) {
         setDragging(false);
         return;
@@ -139,7 +150,7 @@ export default function GlobalDropInstall({
     };
 
     const handleDragOver = (e: DragEvent) => {
-      if (!isFileDrag(e)) return;
+      if (internalDrag || !isFileDrag(e)) return;
       if (isLocalDropTarget(e.target)) {
         setDragging(false);
         return;
@@ -161,11 +172,16 @@ export default function GlobalDropInstall({
       }
     };
 
-    const handleReset = () => setDragging(false);
+    const handleReset = () => {
+      internalDrag = false;
+      setDragging(false);
+    };
 
     const handleDrop = async (e: DragEvent) => {
+      const wasInternal = internalDrag;
+      internalDrag = false;
       setDragging(false);
-      if (!isFileDrag(e)) return;
+      if (wasInternal || !isFileDrag(e)) return;
       if (isLocalDropTarget(e.target)) return;
       e.preventDefault();
 
@@ -203,18 +219,20 @@ export default function GlobalDropInstall({
       }
     };
 
+    window.addEventListener("dragstart", handleDragStart, true);
     window.addEventListener("dragenter", handleDragEnter);
     window.addEventListener("dragover", handleDragOver);
     window.addEventListener("dragleave", handleDragLeave);
     window.addEventListener("drop", handleDrop);
-    window.addEventListener("dragend", handleReset);
+    window.addEventListener("dragend", handleReset, true);
     window.addEventListener("blur", handleReset);
     return () => {
+      window.removeEventListener("dragstart", handleDragStart, true);
       window.removeEventListener("dragenter", handleDragEnter);
       window.removeEventListener("dragover", handleDragOver);
       window.removeEventListener("dragleave", handleDragLeave);
       window.removeEventListener("drop", handleDrop);
-      window.removeEventListener("dragend", handleReset);
+      window.removeEventListener("dragend", handleReset, true);
       window.removeEventListener("blur", handleReset);
     };
   }, [admin, canInstall, message]);

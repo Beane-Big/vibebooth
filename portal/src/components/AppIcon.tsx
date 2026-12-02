@@ -33,7 +33,7 @@ export default function AppIcon({ app }: { app: IconSource }) {
   if (!task) {
     if (usePlainOrImage) {
       return app.icon ? (
-        <img className="app-icon" src={app.icon} alt="" />
+        <img className="app-icon" src={app.icon} alt="" draggable={false} />
       ) : (
         <span className="app-icon app-icon-plain">{symbol}</span>
       );
@@ -56,7 +56,7 @@ export default function AppIcon({ app }: { app: IconSource }) {
   if (usePlainOrImage) {
     return (
       <span className={`app-icon vb-ios-icon${iconSrc ? "" : " app-icon-plain"}${popClass}`}>
-        {iconSrc ? <img className="vb-ios-icon-img" src={iconSrc} alt="" /> : symbol}
+        {iconSrc ? <img className="vb-ios-icon-img" src={iconSrc} alt="" draggable={false} /> : symbol}
         <IosInstallOverlay task={task} />
       </span>
     );
