@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, App as AntApp, Button, Col, Form, Input, Row } from "antd";
+import { App as AntApp, Button, Col, Form, Input, Row } from "antd";
 import { api } from "../api";
 import { confirmRules, passwordRules } from "../password";
 
@@ -10,17 +10,15 @@ export default function MyPassword() {
   const { message } = AntApp.useApp();
   const [form] = Form.useForm<PasswordForm>();
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
 
   async function submit({ currentPassword, password }: PasswordForm) {
-    setError("");
     setSaving(true);
     try {
       await api.setMyPassword(currentPassword, password);
       message.success("密码已修改，其他设备需要用新密码重新登录");
       form.resetFields();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "修改失败");
+      message.error(err instanceof Error ? err.message : "修改失败");
     } finally {
       setSaving(false);
     }
@@ -47,7 +45,6 @@ export default function MyPassword() {
           </Form.Item>
         </Col>
       </Row>
-      {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
       <Button type="primary" htmlType="submit" loading={saving}>
         修改密码
       </Button>

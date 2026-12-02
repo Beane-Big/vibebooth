@@ -18,6 +18,7 @@ import {
   Switch,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
   Upload,
 } from "antd";
@@ -30,6 +31,7 @@ import {
   HistoryOutlined,
   LoadingOutlined,
   PlusOutlined,
+  QuestionCircleOutlined,
   SendOutlined,
   SettingOutlined,
   UploadOutlined,
@@ -78,6 +80,17 @@ const hourOptions = Array.from({ length: 24 }, (_, h) => ({
   value: h,
   label: `${String(h).padStart(2, "0")}:00`,
 }));
+
+function TitleWithHelp({ title, tip }: { title: string; tip: string }) {
+  return (
+    <Space size={6}>
+      <span>{title}</span>
+      <Tooltip title={tip}>
+        <QuestionCircleOutlined style={{ color: "var(--muted)", fontSize: 14, cursor: "help" }} />
+      </Tooltip>
+    </Space>
+  );
+}
 
 export default function Settings({ me, entryPath }: { me: Me; entryPath?: string }) {
   const admin = isAdmin(me);
@@ -404,14 +417,13 @@ function NotificationSettings({ admin }: { admin: boolean }) {
 
   return (
     <Flex vertical gap={16} style={{ maxWidth: 720 }}>
-      <Alert
-        type="info"
-        showIcon
-        message="消息推送说明"
-        description="打开网页时，顶栏小铃铛会实时弹出好友申请、构建结果及各应用的提醒；关闭网页离线时，重要消息会自动通过下方配置的通道发到你的手机或聊天群。不配置也不影响站内铃铛正常使用。"
-      />
       <Card
-        title="离线推送通道"
+        title={
+          <TitleWithHelp
+            title="离线推送通道"
+            tip="打开网页时，顶栏小铃铛会实时弹出好友申请、构建结果及各应用的提醒；关闭网页离线时，重要消息会自动通过下方配置的通道发到你的手机或聊天群。不配置也不影响站内铃铛正常使用。"
+          />
+        }
         extra={
           <Button
             type="primary"
@@ -659,13 +671,6 @@ function BackupSettingsPanel() {
 
   return (
     <Flex vertical gap={16} style={{ maxWidth: 760 }}>
-      <Alert
-        type="info"
-        showIcon
-        message="数据备份说明"
-        description="备份包含平台账号、联系人、站点设置、已安装主题以及勾选的应用数据卷，不包含可重新构建的镜像与构建缓存。恢复前会自动创建一份保底快照。"
-      />
-
       {status?.running && (
         <Alert
           type="info"
@@ -680,7 +685,14 @@ function BackupSettingsPanel() {
         <Alert type="error" showIcon message="最近一次任务失败" description={status.lastError} />
       )}
 
-      <Card title="立即备份与恢复">
+      <Card
+        title={
+          <TitleWithHelp
+            title="立即备份与恢复"
+            tip="备份包含平台账号、联系人、站点设置、已安装主题以及勾选的应用数据卷，不包含可重新构建的镜像与构建缓存。恢复前会自动创建一份保底快照。"
+          />
+        }
+      >
         <Flex vertical gap={12}>
           <Typography.Text type="secondary">
             {latest

@@ -150,6 +150,7 @@ function baseConfig(colors: Colors, cardShadow: string, popupShadow: string, dar
       },
       Button: { fontWeight: 600, primaryShadow: "none", defaultShadow: "none", dangerShadow: "none" },
       Card: { headerFontSize: 16 },
+      Message: { contentPadding: "10px 16px" },
       Tag: { defaultBg: "transparent" },
     },
   };

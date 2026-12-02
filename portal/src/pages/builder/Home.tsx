@@ -1,5 +1,5 @@
 import { Alert, App as AntApp, Button, Card, Checkbox, List, Select, Space, Tag, Typography, Upload } from "antd";
-import { ClearOutlined, CopyOutlined, DownloadOutlined, InboxOutlined, LoadingOutlined, SettingOutlined, ThunderboltOutlined } from "@ant-design/icons";
+import { ClearOutlined, CopyOutlined, DownloadOutlined, InboxOutlined, SettingOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   api as portalApi,
@@ -1061,14 +1061,6 @@ function BuildLog({ id, onFinish }: { id: number; onFinish: () => void }) {
         <Typography.Text type="secondary">
           前面还有构建在进行，轮到时会自动开始。
         </Typography.Text>
-      )}
-      {b.status === "building" && (
-        <Alert
-          type="info"
-          showIcon
-          icon={<LoadingOutlined spin />}
-          message="正在构建中，日志会自动实时刷新（首次构建需下载基础环境与依赖，耗时可能较长，请耐心等待）"
-        />
       )}
       {b.status === "failed" && (
         <Alert type="error" showIcon message={<>{b.error}</>} />

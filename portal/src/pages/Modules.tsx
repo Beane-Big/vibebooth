@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Card, Checkbox, Flex, List, Progress, Select, Space, Tag, Typography } from "antd";
+import { Alert, App as AntApp, Button, Card, Checkbox, Flex, List, Progress, Select, Space, Tag, Typography } from "antd";
 import {
   api,
   ApiError,
@@ -51,6 +51,7 @@ let nextKey = 1;
 // 应用管理：上传模块包安装或升级，卸载模块。安装和卸载都不会重启平台和其他应用。
 // 一次可以选多个模块包，按加入的顺序一个一个上传、安装：安装器同一时间只装一个，一起传也只是排队，还会抢带宽。
 export default function Modules({ canManageAccess }: { canManageAccess: boolean }) {
+  const { message } = AntApp.useApp();
   const installCtx = useInstallContext();
   const [access, setAccess] = useState<Record<string, AppAccess>>({});
   const accessRef = useRef(access);
@@ -64,8 +65,9 @@ export default function Modules({ canManageAccess }: { canManageAccess: boolean 
     try {
       await api.setAppAccess(id, policy);
       setAccess((previous) => ({ ...previous, [id]: policy }));
+      message.success("已保存");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "保存失败");
+      message.error(err instanceof Error ? err.message : "保存失败");
     } finally {
       setSavingAccess(null);
     }
@@ -77,8 +79,9 @@ export default function Modules({ canManageAccess }: { canManageAccess: boolean 
       await api.setAppOpenMode(id, openMode);
       setOpenModes((previous) => ({ ...previous, [id]: openMode }));
       window.dispatchEvent(new CustomEvent(APPS_CHANGED_EVENT, { detail: { moduleId: id } }));
+      message.success("已保存");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "保存失败");
+      message.error(err instanceof Error ? err.message : "保存失败");
     } finally {
       setSavingOpenMode(null);
     }

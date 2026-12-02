@@ -19,6 +19,7 @@ import tilesShot from "../assets/skin-tiles.jpg";
 
 // 平台自带的“外观”应用：分「主题」「壁纸」「主题开发」（管理员可见）三个页签。
 export default function Themes({ me, themes, entryPath }: { me: Me; themes: ThemeInfo[]; entryPath?: string }) {
+  const { message } = AntApp.useApp();
   const { skin, ownSkin, setSkin, defaultSkin } = useThemeMode();
   const canManage = hasPerm(me, "modules");
   const admin = isAdmin(me);
@@ -59,13 +60,16 @@ export default function Themes({ me, themes, entryPath }: { me: Me; themes: Them
     setResult(null);
     try {
       const { log } = await action();
-      setResult({ ok: true, message: success, log });
+      if (log) setResult({ ok: true, message: success, log });
+      else if (success) message.success(success);
       window.dispatchEvent(new Event(THEMES_CHANGED_EVENT));
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) throw err;
       const log = err instanceof ApiError ? err.log : "";
-      setResult({ ok: false, message: err instanceof Error ? err.message : "操作失败", log });
+      const text = err instanceof Error ? err.message : "操作失败";
+      if (log) setResult({ ok: false, message: text, log });
+      else message.error(text);
       return false;
     } finally {
       setBusy(false);

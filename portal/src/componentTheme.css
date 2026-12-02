@@ -11,6 +11,7 @@ html.vb-glass .ant-message-notice-content {
   backdrop-filter: blur(var(--glass-blur)) saturate(180%);
 }
 html.vb-glass .ant-card, html.vb-glass .topbar { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), var(--shadow); }
+html.vb-glass .ant-message-notice-content { border: 1px solid var(--border); }
 
 /* 默认皮肤与认证页共享轻玻璃层级，主题包继续由自身参数控制。 */
 html.vb-default-theme .ant-card {
@@ -35,12 +36,16 @@ html.vb-default-theme .ant-modal-mask {
   background: #18233a33;
   backdrop-filter: blur(6px);
 }
-html.vb-default-theme .ant-modal-content {
+html.vb-default-theme .ant-modal-content,
+html.vb-default-theme .ant-message-notice-content {
   border: 1px solid color-mix(in srgb, var(--surface) 80%, var(--border));
+}
+html.vb-default-theme .ant-modal-content {
   box-shadow: inset 0 1px 0 #ffffff88, 0 24px 72px -20px #23335655;
 }
 
 @media (prefers-reduced-transparency: reduce) {
   html.vb-default-theme .ant-modal-content,
+  html.vb-default-theme .ant-message-notice-content,
   html.vb-default-theme .ant-card { background: var(--bg); backdrop-filter: none; }
 }

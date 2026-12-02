@@ -398,17 +398,17 @@ type CreateForm = { username: string; displayName: string; password: string; con
 
 // AccountForm 新建账号：账号和人员一一对应，新建账号会自动创建对应的人员（姓名用显示名称，没有就用账号）。
 function AccountForm({ onSubmit }: { onSubmit: (input: UserInput) => Promise<void> }) {
+  const { message } = AntApp.useApp();
   const [form] = Form.useForm<CreateForm>();
-  const [error, setError] = useState("");
 
   async function submit(values: CreateForm) {
-    setError("");
     const { confirm: _, ...input } = values;
     try {
       await onSubmit({ ...input, displayName: values.displayName.trim() });
+      message.success("账号已添加");
       form.resetFields();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "保存失败");
+      message.error(err instanceof Error ? err.message : "保存失败");
     }
   }
 
@@ -441,7 +441,6 @@ function AccountForm({ onSubmit }: { onSubmit: (input: UserInput) => Promise<voi
       <Form.Item name="admin" valuePropName="checked">
         <Checkbox>管理员（拥有全部权限，能管理应用和用户）</Checkbox>
       </Form.Item>
-      {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
       <Button type="primary" htmlType="submit">
         添加
       </Button>

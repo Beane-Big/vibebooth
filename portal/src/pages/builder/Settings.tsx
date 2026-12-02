@@ -1,28 +1,26 @@
-import { Alert, Button, Card, Input, InputNumber, Typography } from "antd";
+import { Alert, App as AntApp, Button, Card, Input, InputNumber, Typography } from "antd";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type BuildArg, type Settings as SettingsData } from "./api";
 import { ArrowLeftOutlined } from "@ant-design/icons";
 
 // 构建器的设置页，从首页右上角的“设置”进入，左上角“构建记录”回首页；保存时由后端检查“设置”菜单权限。
 export default function Settings({ onBack }: { onBack: () => void }) {
+  const { message } = AntApp.useApp();
   const [form, setForm] = useState<SettingsData | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     api
       .settings()
       .then(setForm)
-      .catch((err) => setError(err.message));
+      .catch((err) => setLoadError(err.message));
   }, []);
 
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!form) return;
     // 输入框限制显示精度，保存时再检查实际状态，避免小数或越界值进入整数接口。
-    setError("");
-    setMessage("");
     const limits = [
       { value: form.maxPackages, max: 50, label: "每个应用保留的软件包数" },
       { value: form.maxDays, max: 365, label: "保留天数" },
@@ -33,15 +31,15 @@ export default function Settings({ onBack }: { onBack: () => void }) {
       ({ value, max }) => !Number.isInteger(value) || value < 1 || value > max,
     );
     if (invalid) {
-      setError(`${invalid.label}必须是 1 到 ${invalid.max} 之间的整数`);
+      message.error(`${invalid.label}必须是 1 到 ${invalid.max} 之间的整数`);
       return;
     }
     setBusy(true);
     try {
       setForm(await api.saveSettings(form));
-      setMessage("已保存。");
+      message.success("已保存");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "保存失败");
+      message.error(err instanceof Error ? err.message : "保存失败");
     } finally {
       setBusy(false);
     }
@@ -68,8 +66,8 @@ export default function Settings({ onBack }: { onBack: () => void }) {
         </Typography.Title>
       </div>
       {!form &&
-        (error ? (
-          <Alert type="error" showIcon message={<>{error}</>} />
+        (loadError ? (
+          <Alert type="error" showIcon message={<>{loadError}</>} />
         ) : (
           <Typography.Text type="secondary">加载中…</Typography.Text>
         ))}
@@ -192,8 +190,6 @@ export default function Settings({ onBack }: { onBack: () => void }) {
             >
               {busy ? "保存中…" : "保存"}
             </Button>
-            {message && <Alert type="success" showIcon message={message} />}
-            {error && <Alert type="error" showIcon message={error} />}
           </div>
         </form>
       )}
