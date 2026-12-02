@@ -43,42 +43,20 @@ services:
 	}
 }
 
-func TestFilterOrphanModuleVolumes(t *testing.T) {
-	installed := map[string]*manifest.Manifest{
-		"vocab":  {ID: "vocab"},
-		"bishun": {ID: "bishun"},
+func TestShouldRemoveLegacyBuilderVolume(t *testing.T) {
+	dangling := []string{"mod-builder_data", "mod-people_people-data", "home-platform_pgdata"}
+	if !shouldRemoveLegacyBuilderVolume(dangling, map[string]*manifest.Manifest{"vocab": {ID: "vocab"}}) {
+		t.Fatal("旧构建器未安装且卷未挂载时应自动清理 mod-builder_data")
 	}
-	names := []string{
-		"home-platform_pgdata",
-		"home-platform_builder-data",
-		"mod-builder_data",
-		"mod-people_people-data",
-		"mod-vocab_data",
-		"mod-bishun_data",
-		"random-volume",
+	if shouldRemoveLegacyBuilderVolume(dangling, map[string]*manifest.Manifest{"builder": {ID: "builder"}}) {
+		t.Fatal("旧构建器仍在已安装列表中时不应清理 mod-builder_data")
 	}
-	got := filterOrphanModuleVolumes(names, installed)
-	want := []OrphanVolume{
-		{Name: "mod-builder_data", ModuleID: "builder"},
-		{Name: "mod-people_people-data", ModuleID: "people"},
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("filterOrphanModuleVolumes = %+v, want %+v", got, want)
+	if shouldRemoveLegacyBuilderVolume([]string{"mod-people_people-data"}, map[string]*manifest.Manifest{}) {
+		t.Fatal("不应清理非旧构建器的其他应用数据卷")
 	}
 }
 
-func TestParseDanglingImagesAndReclaimed(t *testing.T) {
-	out := "abc123\t1.38GB\ndef456\t62.6MB\nabc123\t1.38GB\nghi789\t0B\n"
-	count, bytes, err := parseDanglingImages(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count != 3 {
-		t.Fatalf("count = %d, want 3", count)
-	}
-	if bytes != 1380000000+62600000 {
-		t.Fatalf("bytes = %d, want %d", bytes, 1380000000+62600000)
-	}
+func TestParseReclaimedBytes(t *testing.T) {
 	reclaimed := parseReclaimedBytes("Deleted Images:\nsha256:xxx\n\nTotal reclaimed space: 2.5GB\n")
 	if reclaimed != 2500000000 {
 		t.Fatalf("reclaimed = %d, want 2500000000", reclaimed)

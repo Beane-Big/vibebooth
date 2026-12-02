@@ -401,6 +401,12 @@ func (b *builder) cleanup(ctx context.Context) {
 			slog.Error("按空间上限清理构建失败", "id", id, "err", err)
 		}
 	}
+	const cacheUnusedTTL = 7 * 24 * time.Hour
+	if reclaimed, err := b.docker.pruneCacheUnused(ctx, cacheUnusedTTL); err != nil {
+		slog.Error("清理过期构建缓存失败", "err", err)
+	} else if reclaimed > 0 {
+		slog.Info("清理了过期构建缓存", "MB", reclaimed>>20)
+	}
 	reclaimed, err := b.docker.pruneCache(ctx, int64(settings.CacheGB)<<30)
 	if err != nil {
 		slog.Error("清理构建缓存失败", "err", err)

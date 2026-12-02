@@ -25,13 +25,11 @@ import {
   BellOutlined,
   CloudSyncOutlined,
   CloudUploadOutlined,
-  DatabaseOutlined,
   DeleteOutlined,
   DownloadOutlined,
   HistoryOutlined,
   LoadingOutlined,
   PlusOutlined,
-  ReloadOutlined,
   SendOutlined,
   SettingOutlined,
   UploadOutlined,
@@ -47,7 +45,6 @@ import {
   type ChannelScope,
   type Me,
   type NotificationChannel,
-  type StorageSummary,
 } from "../api";
 import { setSiteInfo, useSiteInfo } from "../site";
 
@@ -132,16 +129,6 @@ export default function Settings({ me, entryPath }: { me: Me; entryPath?: string
               </Space>
             ),
             children: <BackupSettingsPanel />,
-          },
-          {
-            key: "storage",
-            label: (
-              <Space size={6}>
-                <DatabaseOutlined />
-                <span>存储清理</span>
-              </Space>
-            ),
-            children: <StorageSettingsPanel />,
           },
         ]
       : []),
@@ -900,154 +887,6 @@ function BackupSettingsPanel() {
           </div>
         </Flex>
       </Modal>
-    </Flex>
-  );
-}
-
-function StorageSettingsPanel() {
-  const { message } = AntApp.useApp();
-  const [data, setData] = useState<StorageSummary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [pruningImages, setPruningImages] = useState(false);
-  const [pruningCache, setPruningCache] = useState(false);
-  const [deletingVol, setDeletingVol] = useState<string | null>(null);
-
-  const load = async () => {
-    setLoading(true);
-    try {
-      setData(await api.storage());
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : "读取存储信息失败");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void load();
-  }, []);
-
-  const pruneImages = async () => {
-    setPruningImages(true);
-    try {
-      const res = await api.pruneDanglingImages();
-      message.success(
-        res.reclaimed > 0
-          ? `已清理 ${res.removed} 个无用镜像，释放 ${formatSize(res.reclaimed)}`
-          : "没有可清理的无用镜像",
-      );
-      await load();
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : "清理失败");
-    } finally {
-      setPruningImages(false);
-    }
-  };
-
-  const pruneCache = async () => {
-    setPruningCache(true);
-    try {
-      const res = await api.pruneBuildCache();
-      message.success(
-        res.reclaimed > 0
-          ? `已清理构建缓存，释放 ${formatSize(res.reclaimed)}`
-          : "没有可清理的构建缓存",
-      );
-      await load();
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : "清理构建缓存失败");
-    } finally {
-      setPruningCache(false);
-    }
-  };
-
-  const deleteVolume = async (name: string) => {
-    setDeletingVol(name);
-    try {
-      await api.deleteOrphanVolume(name);
-      message.success(`已删除数据卷 ${name}`);
-      await load();
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : "删除失败");
-    } finally {
-      setDeletingVol(null);
-    }
-  };
-
-  return (
-    <Flex vertical gap={16}>
-      <Card
-        title="镜像与构建缓存"
-        extra={
-          <Button size="small" icon={<ReloadOutlined />} loading={loading} onClick={load}>
-            刷新
-          </Button>
-        }
-      >
-        <Flex vertical gap={12}>
-          <Flex justify="space-between" align="center" wrap="wrap" gap={8}>
-            <Space>
-              <Typography.Text>悬空镜像</Typography.Text>
-              <Tag>
-                {data
-                  ? `${data.danglingImageCount} 个 · ${formatSize(data.danglingImageBytes)}`
-                  : "读取中…"}
-              </Tag>
-            </Space>
-            <Button
-              loading={pruningImages}
-              disabled={!data || data.danglingImageCount === 0}
-              onClick={pruneImages}
-            >
-              清理悬空镜像
-            </Button>
-          </Flex>
-          <Flex justify="space-between" align="center" wrap="wrap" gap={8}>
-            <Typography.Text>构建缓存</Typography.Text>
-            <Button loading={pruningCache} onClick={pruneCache}>
-              清理构建缓存
-            </Button>
-          </Flex>
-        </Flex>
-      </Card>
-
-      <Card title="未使用的应用数据卷">
-        <List
-          loading={loading}
-          dataSource={data?.orphanVolumes ?? []}
-          locale={{ emptyText: <Empty description="暂无未使用的应用数据卷" /> }}
-          renderItem={(item) => (
-            <List.Item
-              actions={[
-                <Popconfirm
-                  key="del"
-                  title={`删除数据卷 ${item.name}？`}
-                  description="删除后该应用的历史数据将无法恢复。"
-                  okText="删除"
-                  okButtonProps={{ danger: true }}
-                  cancelText="取消"
-                  onConfirm={() => deleteVolume(item.name)}
-                >
-                  <Button
-                    type="link"
-                    danger
-                    size="small"
-                    icon={<DeleteOutlined />}
-                    loading={deletingVol === item.name}
-                  >
-                    删除
-                  </Button>
-                </Popconfirm>,
-              ]}
-            >
-              <Space>
-                <Typography.Text code>{item.name}</Typography.Text>
-                <Tag>{item.moduleId}</Tag>
-              </Space>
-            </List.Item>
-          )}
-        />
-      </Card>
     </Flex>
   );
 }

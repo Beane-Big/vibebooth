@@ -2,160 +2,68 @@ package main
 
 import (
 	"context"
-	"fmt"
-	"net/http"
+	"log/slog"
 	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Beane-Big/vibebooth/packages/manifest"
 )
 
-// StorageSummary 返回平台可安全清理的运行态冗余存储概况：悬空镜像与未使用的应用孤儿卷。
-type StorageSummary struct {
-	DanglingImageCount int            `json:"danglingImageCount"`
-	DanglingImageBytes int64          `json:"danglingImageBytes"`
-	OrphanVolumes      []OrphanVolume `json:"orphanVolumes"`
-}
+const (
+	housekeepingInterval = 24 * time.Hour
+	legacyBuilderModule  = "builder"
+	legacyBuilderVolume  = "mod-builder_data"
+)
 
-type OrphanVolume struct {
-	Name     string `json:"name"`
-	ModuleID string `json:"moduleId"`
-}
-
-func (s *server) getStorage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	count, bytes, err := listDanglingImages(ctx)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "读取悬空镜像失败: "+err.Error(), "")
-		return
-	}
-	installed, _ := s.installer.installed()
-	vols, err := listOrphanModuleVolumes(ctx, installed)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "读取未挂载数据卷失败: "+err.Error(), "")
-		return
-	}
-	writeJSON(w, http.StatusOK, StorageSummary{
-		DanglingImageCount: count,
-		DanglingImageBytes: bytes,
-		OrphanVolumes:      vols,
-	})
-}
-
-func (s *server) pruneImages(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	beforeCount, beforeBytes, _ := listDanglingImages(ctx)
-	out, err := exec.CommandContext(ctx, "docker", "image", "prune", "-f").CombinedOutput()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Sprintf("清理悬空镜像失败: %s", strings.TrimSpace(string(out))), "")
-		return
-	}
-	reclaimed := parseReclaimedBytes(string(out))
-	afterCount, afterBytes, _ := listDanglingImages(ctx)
-	removed := max(0, beforeCount-afterCount)
-	if reclaimed == 0 && beforeBytes > afterBytes {
-		reclaimed = beforeBytes - afterBytes
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"removed":   removed,
-		"reclaimed": reclaimed,
-	})
-}
-
-func (s *server) deleteOrphanVolume(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	name := r.PathValue("name")
-	if !modVolumePattern.MatchString(name) {
-		writeError(w, http.StatusBadRequest, "只允许删除未使用的应用数据卷", "")
-		return
-	}
-	installed, _ := s.installer.installed()
-	vols, err := listOrphanModuleVolumes(ctx, installed)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "检查数据卷状态失败", "")
-		return
-	}
-	allowed := slices.ContainsFunc(vols, func(v OrphanVolume) bool { return v.Name == name })
-	if !allowed {
-		writeError(w, http.StatusConflict, "该数据卷正在被使用或属于已安装应用，无法删除", "")
-		return
-	}
-	out, err := exec.CommandContext(ctx, "docker", "volume", "rm", name).CombinedOutput()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Sprintf("删除数据卷失败: %s", strings.TrimSpace(string(out))), "")
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func listDanglingImages(ctx context.Context) (int, int64, error) {
-	out, err := exec.CommandContext(ctx, "docker", "image", "ls", "--filter", "dangling=true", "--format", "{{.ID}}\t{{.Size}}").Output()
-	if err != nil {
-		return 0, 0, err
-	}
-	return parseDanglingImages(string(out))
-}
-
-func parseDanglingImages(output string) (int, int64, error) {
-	var count int
-	var total int64
-	seen := map[string]bool{}
-	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
+// StartHousekeeping 后台定期清理悬空镜像，并自动移除已废弃的旧版独立构建器数据卷（mod-builder_data）。
+// 其他已卸载应用的业务数据卷按用户选择保留，不做自动删除。
+func (in *Installer) StartHousekeeping(ctx context.Context) {
+	in.runHousekeeping(ctx)
+	ticker := time.NewTicker(housekeepingInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			in.runHousekeeping(ctx)
 		}
-		parts := strings.SplitN(line, "\t", 2)
-		if len(parts) < 2 || seen[parts[0]] {
-			continue
-		}
-		seen[parts[0]] = true
-		count++
-		total += parseDockerSize(parts[1])
 	}
-	return count, total, nil
 }
 
-func listOrphanModuleVolumes(ctx context.Context, installed map[string]*manifest.Manifest) ([]OrphanVolume, error) {
+func (in *Installer) runHousekeeping(ctx context.Context) {
+	if out, err := exec.CommandContext(ctx, "docker", "image", "prune", "-f").CombinedOutput(); err != nil {
+		slog.Warn("定期清理悬空镜像失败", "err", err, "output", strings.TrimSpace(string(out)))
+	} else if reclaimed := parseReclaimedBytes(string(out)); reclaimed > 0 {
+		slog.Info("定期清理悬空镜像完成", "MB", reclaimed>>20)
+	}
+
+	installed, err := in.installed()
+	if err != nil {
+		return
+	}
 	out, err := exec.CommandContext(ctx, "docker", "volume", "ls", "--filter", "dangling=true", "--format", "{{.Name}}").Output()
 	if err != nil {
-		return nil, err
+		return
 	}
-	return filterOrphanModuleVolumes(strings.Fields(string(out)), installed), nil
+	if shouldRemoveLegacyBuilderVolume(strings.Fields(string(out)), installed) {
+		if rmOut, err := exec.CommandContext(ctx, "docker", "volume", "rm", legacyBuilderVolume).CombinedOutput(); err != nil {
+			slog.Warn("自动清理旧构建器数据卷失败", "volume", legacyBuilderVolume, "err", err, "output", strings.TrimSpace(string(rmOut)))
+		} else {
+			slog.Info("已自动清理废弃的旧构建器数据卷", "volume", legacyBuilderVolume)
+		}
+	}
 }
 
-func filterOrphanModuleVolumes(names []string, installed map[string]*manifest.Manifest) []OrphanVolume {
-	vols := []OrphanVolume{}
-	for _, name := range names {
-		if !modVolumePattern.MatchString(name) {
-			continue
-		}
-		modID := moduleIDFromVolume(name)
-		if modID == "" {
-			continue
-		}
-		if _, ok := installed[modID]; ok {
-			continue
-		}
-		vols = append(vols, OrphanVolume{Name: name, ModuleID: modID})
+// shouldRemoveLegacyBuilderVolume 仅在旧版独立构建器已卸载且 mod-builder_data 未被任何容器挂载时返回 true。
+func shouldRemoveLegacyBuilderVolume(danglingVolumes []string, installed map[string]*manifest.Manifest) bool {
+	if _, stillInstalled := installed[legacyBuilderModule]; stillInstalled {
+		return false
 	}
-	slices.SortFunc(vols, func(a, b OrphanVolume) int { return strings.Compare(a.Name, b.Name) })
-	return vols
-}
-
-// moduleIDFromVolume 从 Compose 命名卷 mod-<id>_<vol> 中提取模块 id。
-func moduleIDFromVolume(name string) string {
-	rest, ok := strings.CutPrefix(name, "mod-")
-	if !ok {
-		return ""
-	}
-	modID, _, ok := strings.Cut(rest, "_")
-	if !ok || modID == "" {
-		return ""
-	}
-	return modID
+	return slices.Contains(danglingVolumes, legacyBuilderVolume)
 }
 
 // parseDockerSize 解析 docker 输出的大小字符串（如 "1.38GB"、"62.6MB"、"383kB"、"0B"）。

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // dockerClient 通过平台的构建代理调用 Docker 接口。构建代理只放行构建、查看、打标签、导出、删除 vb- 开头的模块镜像，
@@ -190,6 +191,28 @@ func (d *dockerClient) save(ctx context.Context, names []string, w io.Writer) er
 func (d *dockerClient) pruneCache(ctx context.Context, maxBytes int64) (int64, error) {
 	n := strconv.FormatInt(maxBytes, 10)
 	res, err := d.do(ctx, http.MethodPost, "/build/prune", url.Values{"keep-storage": {n}, "max-used-space": {n}}, nil, "")
+	if err != nil {
+		return 0, err
+	}
+	defer res.Body.Close()
+	var body struct {
+		SpaceReclaimed int64 `json:"SpaceReclaimed"`
+	}
+	json.NewDecoder(res.Body).Decode(&body)
+	return body.SpaceReclaimed, nil
+}
+
+// pruneCacheUnused 清理超过 unusedFor 未使用的构建缓存（如 7 天未用自动释放），不影响近期活跃缓存。
+func (d *dockerClient) pruneCacheUnused(ctx context.Context, unusedFor time.Duration) (int64, error) {
+	hours := int(unusedFor / time.Hour)
+	if hours <= 0 {
+		return 0, nil
+	}
+	filters, err := json.Marshal(map[string][]string{"until": {fmt.Sprintf("%dh", hours)}})
+	if err != nil {
+		return 0, err
+	}
+	res, err := d.do(ctx, http.MethodPost, "/build/prune", url.Values{"filters": {string(filters)}}, nil, "")
 	if err != nil {
 		return 0, err
 	}

@@ -40,6 +40,7 @@ func main() {
 		env("STATS_TIMEZONE", "Asia/Shanghai"),
 	)
 	go bm.StartScheduler(context.Background())
+	go in.StartHousekeeping(context.Background())
 
 	verifier := auth.NewVerifier(env("JWKS_URL", "http://core:8080/api/platform/.well-known/jwks.json"), "installer")
 	srv := &http.Server{
