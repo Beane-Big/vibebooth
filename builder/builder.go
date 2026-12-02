@@ -32,8 +32,6 @@ type builder struct {
 	discard bool
 }
 
-const buildTimeout = 30 * time.Minute
-
 func newBuilder(store *Store, docker *dockerClient, dir string) *builder {
 	return &builder{store: store, docker: docker, dir: dir, queue: make(chan int64, 1000)}
 }
@@ -84,7 +82,11 @@ func (b *builder) runOne(ctx context.Context, id int64) {
 		slog.Error("更新构建状态失败", "id", id, "err", err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
+	timeout := time.Duration(defaultSettings.TimeoutMinutes) * time.Minute
+	if st, err := b.store.Settings(ctx); err == nil && st.TimeoutMinutes > 0 {
+		timeout = time.Duration(st.TimeoutMinutes) * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	b.mu.Lock()
 	b.current, b.cancel = id, cancel
 	b.mu.Unlock()
@@ -117,7 +119,7 @@ func (b *builder) runOne(ctx context.Context, id int64) {
 		fmt.Fprintf(log, "\n构建完成，用时 %s，软件包 %.1f MB\n", time.Since(start).Round(time.Second), float64(size)/(1<<20))
 	} else {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			buildErr = fmt.Errorf("构建超过 %s，已中止", buildTimeout)
+			buildErr = fmt.Errorf("构建超过 %s，已中止", timeout)
 		} else if errors.Is(ctx.Err(), context.Canceled) {
 			buildErr = errors.New("构建已取消")
 		}

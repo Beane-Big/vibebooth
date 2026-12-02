@@ -428,6 +428,8 @@ func validateSettings(st Settings) string {
 		return "软件包总空间上限要在 1 到 200 GB 之间"
 	case st.CacheGB < 1 || st.CacheGB > 100:
 		return "构建缓存上限要在 1 到 100 GB 之间"
+	case st.TimeoutMinutes < 5 || st.TimeoutMinutes > 360:
+		return "构建超时要在 5 到 360 分钟之间"
 	case len(st.BuildArgs) > maxBuildArgs:
 		return fmt.Sprintf("构建参数最多 %d 个", maxBuildArgs)
 	}

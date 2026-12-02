@@ -44,6 +44,7 @@ export type Settings = {
   maxDays: number;
   maxStorageGB: number;
   cacheGB: number;
+  timeoutMinutes: number;
   buildArgs: BuildArg[]; // 构建时只传给 Dockerfile 里用 ARG 声明了的那几个
 };
 

@@ -245,14 +245,16 @@ func TestValidateSettings(t *testing.T) {
 		t.Errorf("默认设置应该合法: %s", msg)
 	}
 	bad := []Settings{
-		{MaxPackages: 0, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5},
-		{MaxPackages: 5, MaxDays: 0, MaxStorageGB: 3, CacheGB: 5},
-		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 0, CacheGB: 5},
-		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 0},
-		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, BuildArgs: []BuildArg{{"1BAD", "x"}}},
-		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, BuildArgs: []BuildArg{{"GOPROXY", "a b"}}},
-		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, BuildArgs: []BuildArg{{"GOPROXY", ""}}},
-		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, BuildArgs: []BuildArg{{"A", "1"}, {"A", "2"}}},
+		{MaxPackages: 0, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, TimeoutMinutes: 60},
+		{MaxPackages: 5, MaxDays: 0, MaxStorageGB: 3, CacheGB: 5, TimeoutMinutes: 60},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 0, CacheGB: 5, TimeoutMinutes: 60},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 0, TimeoutMinutes: 60},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, TimeoutMinutes: 4},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, TimeoutMinutes: 361},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, TimeoutMinutes: 60, BuildArgs: []BuildArg{{"1BAD", "x"}}},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, TimeoutMinutes: 60, BuildArgs: []BuildArg{{"GOPROXY", "a b"}}},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, TimeoutMinutes: 60, BuildArgs: []BuildArg{{"GOPROXY", ""}}},
+		{MaxPackages: 5, MaxDays: 30, MaxStorageGB: 3, CacheGB: 5, TimeoutMinutes: 60, BuildArgs: []BuildArg{{"A", "1"}, {"A", "2"}}},
 	}
 	for _, st := range bad {
 		if validateSettings(st) == "" {

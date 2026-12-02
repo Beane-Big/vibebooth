@@ -52,10 +52,11 @@ const (
 
 // Settings 是构建器的设置，管理员在设置页修改。
 type Settings struct {
-	MaxPackages  int `json:"maxPackages"`  // 每个模块最多保留几个软件包
-	MaxDays      int `json:"maxDays"`      // 软件包最多保留几天
-	MaxStorageGB int `json:"maxStorageGB"` // 所有软件包合计最多占多少 GB
-	CacheGB      int `json:"cacheGB"`      // 构建缓存（下载的依赖、没变的构建步骤）最多占多少 GB
+	MaxPackages    int `json:"maxPackages"`    // 每个模块最多保留几个软件包
+	MaxDays        int `json:"maxDays"`        // 软件包最多保留几天
+	MaxStorageGB   int `json:"maxStorageGB"`   // 所有软件包合计最多占多少 GB
+	CacheGB        int `json:"cacheGB"`        // 构建缓存（下载的依赖、没变的构建步骤）最多占多少 GB
+	TimeoutMinutes int `json:"timeoutMinutes"` // 单次构建超时（分钟）
 	// 构建参数：管理员按服务器的网络填（比如国内的镜像源）。构建时只把模块 Dockerfile 里用 ARG 声明了的那几个传过去，
 	// 构建器不认识任何参数名，模块需要什么由模块自己声明。
 	BuildArgs []BuildArg `json:"buildArgs"`
@@ -76,7 +77,7 @@ func (st Settings) Arg(name string) string {
 	return ""
 }
 
-var defaultSettings = Settings{MaxPackages: 2, MaxDays: 30, MaxStorageGB: 3, CacheGB: 3, BuildArgs: []BuildArg{}}
+var defaultSettings = Settings{MaxPackages: 2, MaxDays: 30, MaxStorageGB: 3, CacheGB: 3, TimeoutMinutes: 60, BuildArgs: []BuildArg{}}
 
 type Store struct {
 	db *sql.DB
@@ -339,6 +340,10 @@ func (s *Store) Settings(ctx context.Context) (Settings, error) {
 			}
 		case "cacheGB":
 			st.CacheGB = n
+		case "timeoutMinutes":
+			if n > 0 {
+				st.TimeoutMinutes = n
+			}
 		case "buildArgs":
 			hasArgs = true
 			if err := json.Unmarshal([]byte(value), &st.BuildArgs); err != nil {
@@ -372,11 +377,12 @@ func (s *Store) SaveSettings(ctx context.Context, st Settings) error {
 		return err
 	}
 	values := map[string]string{
-		"maxPackages":  strconv.Itoa(st.MaxPackages),
-		"maxDays":      strconv.Itoa(st.MaxDays),
-		"maxStorageGB": strconv.Itoa(st.MaxStorageGB),
-		"cacheGB":      strconv.Itoa(st.CacheGB),
-		"buildArgs":    string(args),
+		"maxPackages":    strconv.Itoa(st.MaxPackages),
+		"maxDays":        strconv.Itoa(st.MaxDays),
+		"maxStorageGB":   strconv.Itoa(st.MaxStorageGB),
+		"cacheGB":        strconv.Itoa(st.CacheGB),
+		"timeoutMinutes": strconv.Itoa(st.TimeoutMinutes),
+		"buildArgs":      string(args),
 	}
 	for key, value := range values {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value); err != nil {

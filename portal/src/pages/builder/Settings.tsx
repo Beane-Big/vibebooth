@@ -22,16 +22,17 @@ export default function Settings({ onBack }: { onBack: () => void }) {
     if (!form) return;
     // 输入框限制显示精度，保存时再检查实际状态，避免小数或越界值进入整数接口。
     const limits = [
-      { value: form.maxPackages, max: 50, label: "每个应用保留的软件包数" },
-      { value: form.maxDays, max: 365, label: "保留天数" },
-      { value: form.maxStorageGB, max: 200, label: "软件包总空间上限（GB）" },
-      { value: form.cacheGB, max: 100, label: "构建缓存上限（GB）" },
+      { value: form.maxPackages, min: 1, max: 50, label: "每个应用保留的软件包数" },
+      { value: form.maxDays, min: 1, max: 365, label: "保留天数" },
+      { value: form.maxStorageGB, min: 1, max: 200, label: "软件包总空间上限（GB）" },
+      { value: form.cacheGB, min: 1, max: 100, label: "构建缓存上限（GB）" },
+      { value: form.timeoutMinutes, min: 5, max: 360, label: "构建超时（分钟）" },
     ];
     const invalid = limits.find(
-      ({ value, max }) => !Number.isInteger(value) || value < 1 || value > max,
+      ({ value, min, max }) => !Number.isInteger(value) || value < min || value > max,
     );
     if (invalid) {
-      message.error(`${invalid.label}必须是 1 到 ${invalid.max} 之间的整数`);
+      message.error(`${invalid.label}必须是 ${invalid.min} 到 ${invalid.max} 之间的整数`);
       return;
     }
     setBusy(true);
@@ -127,6 +128,18 @@ export default function Settings({ onBack }: { onBack: () => void }) {
                   max={100}
                   value={form.cacheGB}
                   onChange={(value) => set({ cacheGB: value ?? 1 })}
+                />
+              </label>
+              <label className="field">
+                构建超时（分钟）
+                <InputNumber
+                  style={{ width: "100%" }}
+                  precision={0}
+                  step={5}
+                  min={5}
+                  max={360}
+                  value={form.timeoutMinutes}
+                  onChange={(value) => set({ timeoutMinutes: value ?? 60 })}
                 />
               </label>
             </div>
