@@ -12,7 +12,7 @@ import OnboardingGuide, { useOnboarding } from "./components/OnboardingGuide";
 import { InstallProvider } from "./installContext";
 import Login from "./pages/AuthForm";
 import Home from "./pages/Home";
-import Settings from "./pages/Settings";
+import Settings, { PlatformSettings } from "./pages/Settings";
 import AppManagement from "./pages/AppManagement";
 import Stats from "./pages/Stats";
 import Themes from "./pages/Themes";
@@ -321,7 +321,13 @@ function Portal({ user, onMeChanged, onLogout }: { user: Me; onMeChanged: () => 
   }
 
   function openHomeTab(tab: AppTab) {
-    if (tab.url === "/applications" || tab.url === "/contacts" || tab.url === "/themes" || tab.url === "/settings") {
+    if (
+      tab.url === "/applications" ||
+      tab.url === "/contacts" ||
+      tab.url === "/themes" ||
+      tab.url === "/settings" ||
+      tab.url === "/platform-settings"
+    ) {
       setEntryPath(tab.url);
     }
     if (apps?.find((app) => app.url === tab.url)?.openMode === "new-tab") {
@@ -441,7 +447,8 @@ function Portal({ user, onMeChanged, onLogout }: { user: Me; onMeChanged: () => 
               {t.url === "/applications" && (
                 <AppManagement me={user} entryPath={entryPath} hasModules={(apps?.length ?? 0) > 0} />
               )}
-              {t.url === "/settings" && <Settings me={user} entryPath={entryPath} />}
+              {t.url === "/settings" && <Settings me={user} />}
+              {t.url === "/platform-settings" && <PlatformSettings entryPath={entryPath} />}
               {t.url === "/themes" && <Themes me={user} themes={theme.themes} entryPath={entryPath} />}
               {t.url === "/stats" && user.statsAvailable !== false && <Stats onChanged={onMeChanged} />}
             </div>

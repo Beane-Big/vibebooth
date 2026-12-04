@@ -11,7 +11,6 @@ import {
   Input,
   InputNumber,
   List,
-  Menu,
   Modal,
   Popconfirm,
   Select,
@@ -106,122 +105,73 @@ function TitleWithHelp({ title, tip }: { title: string; tip: string }) {
   );
 }
 
-export default function Settings({ me, entryPath }: { me: Me; entryPath?: string }) {
+// 个人设置：配置个人习惯与消息通知偏好，所有有“设置”权限的账号可用。
+export default function Settings({ me }: { me: Me }) {
   const admin = isAdmin(me);
   const screens = Grid.useBreakpoint();
-  const [activeKey, setActiveKey] = useState(() => {
-    if (entryPath === "/settings/notifications") return "notifications";
-    if (admin && entryPath === "/settings/backup") return "backup";
-    return "notifications";
-  });
-
-  useEffect(() => {
-    if (entryPath === "/settings/notifications") {
-      setActiveKey("notifications");
-    } else if (admin && entryPath === "/settings/backup") {
-      setActiveKey("backup");
-    }
-  }, [admin, entryPath]);
-
-  const menuItems = [
-    {
-      type: "group" as const,
-      key: "personal-group",
-      label: "个人设置",
-      children: [
-        {
-          key: "notifications",
-          icon: <BellOutlined />,
-          label: "消息通知",
-        },
-      ],
-    },
-    ...(admin
-      ? [
-          {
-            type: "group" as const,
-            key: "platform-group",
-            label: "平台设置",
-            children: [
-              {
-                key: "site",
-                icon: <SettingOutlined />,
-                label: "站点",
-              },
-              {
-                key: "backup",
-                icon: <CloudSyncOutlined />,
-                label: "数据备份",
-              },
-            ],
-          },
-        ]
-      : []),
-  ];
-
-  const tabItems = [
-    {
-      key: "notifications",
-      label: (
-        <Space size={6}>
-          <BellOutlined />
-          <span>消息通知</span>
-        </Space>
-      ),
-    },
-    ...(admin
-      ? [
-          {
-            key: "site",
-            label: (
-              <Space size={6}>
-                <SettingOutlined />
-                <span>站点</span>
-              </Space>
-            ),
-          },
-          {
-            key: "backup",
-            label: (
-              <Space size={6}>
-                <CloudSyncOutlined />
-                <span>数据备份</span>
-              </Space>
-            ),
-          },
-        ]
-      : []),
-  ];
-
-  const content =
-    activeKey === "site" && admin ? (
-      <SiteSettings />
-    ) : activeKey === "backup" && admin ? (
-      <BackupSettingsPanel />
-    ) : (
-      <NotificationSettings admin={admin} />
-    );
-
-  if (!screens.md) {
-    return (
-      <Flex vertical gap={16}>
-        <Tabs activeKey={activeKey} onChange={setActiveKey} items={tabItems} />
-        {content}
-      </Flex>
-    );
-  }
 
   return (
-    <Flex align="flex-start" gap={24}>
-      <Menu
-        mode="inline"
-        selectedKeys={[activeKey]}
-        onClick={({ key }) => setActiveKey(key)}
-        items={menuItems}
-        style={{ width: 184, flexShrink: 0, background: "transparent", borderInlineEnd: "1px solid var(--border, rgba(0,0,0,0.06))" }}
-      />
-      <div style={{ flex: 1, minWidth: 0 }}>{content}</div>
-    </Flex>
+    <Tabs
+      tabPosition={screens.md ? "left" : "top"}
+      defaultActiveKey="notifications"
+      items={[
+        {
+          key: "notifications",
+          label: (
+            <Space size={6}>
+              <BellOutlined />
+              <span>消息通知</span>
+            </Space>
+          ),
+          children: <NotificationSettings admin={admin} />,
+        },
+      ]}
+    />
+  );
+}
+
+// 平台设置：仅管理员可见，配置站点品牌与数据备份。
+export function PlatformSettings({ entryPath }: { entryPath?: string }) {
+  const screens = Grid.useBreakpoint();
+  const isBackupPath = (p?: string) => p === "/settings/backup" || p === "/platform-settings/backup";
+  const [activeKey, setActiveKey] = useState(() => (isBackupPath(entryPath) ? "backup" : "site"));
+
+  useEffect(() => {
+    if (isBackupPath(entryPath)) {
+      setActiveKey("backup");
+    } else if (entryPath === "/platform-settings") {
+      setActiveKey("site");
+    }
+  }, [entryPath]);
+
+  return (
+    <Tabs
+      tabPosition={screens.md ? "left" : "top"}
+      activeKey={activeKey}
+      onChange={setActiveKey}
+      items={[
+        {
+          key: "site",
+          label: (
+            <Space size={6}>
+              <SettingOutlined />
+              <span>站点</span>
+            </Space>
+          ),
+          children: <SiteSettings />,
+        },
+        {
+          key: "backup",
+          label: (
+            <Space size={6}>
+              <CloudSyncOutlined />
+              <span>数据备份</span>
+            </Space>
+          ),
+          children: <BackupSettingsPanel />,
+        },
+      ]}
+    />
   );
 }
 

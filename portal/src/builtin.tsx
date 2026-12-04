@@ -41,11 +41,20 @@ export const builtinApps: BuiltinApp[] = [
   {
     id: "settings",
     name: "设置",
-    description: "平台的系统设置",
+    description: "个人通知与使用偏好",
     url: "/settings",
     icon: <SettingOutlined />,
     tint: ["#ff7a6b", "#9b4dff"],
     perm: "settings",
+  },
+  // 平台设置只给管理员：站点信息、Logo 备案与数据备份恢复。
+  {
+    id: "platform-settings",
+    name: "平台设置",
+    description: "站点配置与数据备份",
+    url: "/platform-settings",
+    icon: <SettingOutlined />,
+    tint: ["#6b8cff", "#5c4dff"],
   },
   // 每个人在这里给自己选主题和壁纸；有“应用管理”权限的人还能上传、卸载主题与壁纸，管理员可查看主题开发指引。
   {
@@ -81,7 +90,8 @@ export const builtinAliases: Record<string, string> = {
   "/themes/wallpapers": "/themes",
   "/themes/dev": "/themes",
   "/settings/notifications": "/settings",
-  "/settings/backup": "/settings",
+  "/settings/backup": "/platform-settings",
+  "/platform-settings/backup": "/platform-settings",
 };
 
 // 这个人能看到的自带应用。其他人输入网址也只会看到首页，接口本身也会拒绝。

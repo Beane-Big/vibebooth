@@ -15,9 +15,9 @@ var platformModule = &Module{Manifest: &manifest.Manifest{
 	ID:   "platform",
 	Name: "平台",
 	Permissions: []manifest.Permission{
-		{ID: permSettings, Name: "设置", Description: "打开“设置”应用", Default: []string{"user"}},
-		{ID: permModules, Name: "应用管理", Description: "安装、升级和卸载应用", Default: []string{"admin"}},
-		{ID: permMembers, Name: "成员", Description: "打开“用户”应用查看家庭成员，给他们写只有自己看得到的备注（其他应用里会代替姓名显示）", Default: []string{"admin"}},
+		{ID: permSettings, Name: "设置", Description: "打开“设置”应用，管理个人通知偏好", Default: []string{"user"}},
+		{ID: permModules, Name: "应用管理", Description: "安装、构建、升级和卸载应用", Default: []string{"admin"}},
+		{ID: permMembers, Name: "联系人", Description: "添加和管理平台好友", Default: []string{"admin"}},
 	},
 }}
 

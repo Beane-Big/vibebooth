@@ -242,7 +242,7 @@ export default function OnboardingGuide({
           title: "定制站点与消息推送",
           desc: "自定义产品名称、Logo 与离线推送通道",
           action: "去设置",
-          link: "/settings",
+          link: "/platform-settings",
           autoDone: site.name !== "Vibebooth" || site.hasLogo,
         },
         {
