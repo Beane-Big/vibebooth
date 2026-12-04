@@ -379,6 +379,11 @@ func isAssetRequest(r *http.Request, path string) bool {
 	return strings.Contains(path, "/assets/")
 }
 
+func isBackupRequest(r *http.Request) bool {
+	path := r.Header.Get("X-Forwarded-Uri")
+	return strings.HasPrefix(path, "/api/platform/installer/backups")
+}
+
 func (s *Server) handleVerifyAdmin(w http.ResponseWriter, r *http.Request) {
 	user, err := s.currentUser(r)
 	if err != nil {
@@ -395,20 +400,26 @@ func (s *Server) handleVerifyAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	ok, err := s.hasPlatformPerm(r, user, permModules)
+	requiredPerm := permModules
+	deniedMsg := "没有应用管理权限"
+	if isBackupRequest(r) {
+		requiredPerm = permPlatformSettings
+		deniedMsg = "没有平台设置权限"
+	}
+	ok, err := s.hasPlatformPerm(r, user, requiredPerm)
 	if err != nil {
 		internalError(w, err)
 		return
 	}
 	if !ok {
-		writeError(w, http.StatusForbidden, "没有应用管理权限")
+		writeError(w, http.StatusForbidden, deniedMsg)
 		return
 	}
 	audience := "installer"
 	if isBuilderRequest(r) {
 		audience = "platform-builder"
 	}
-	token, err := s.issueToken(user, audience, nil, []string{permModules})
+	token, err := s.issueToken(user, audience, nil, []string{requiredPerm})
 	if err != nil {
 		internalError(w, err)
 		return

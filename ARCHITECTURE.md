@@ -254,7 +254,7 @@ permissions:
 
 ## 站点品牌设置与消息通知
 
-- **独立「设置」与「平台设置」应用**（`portal/src/builtin.tsx`、`portal/src/pages/Settings.tsx`）：「设置」（`/settings`，由平台 `settings` 权限控制，默认所有用户）聚焦个人习惯与消息通知偏好；「平台设置」（`/platform-settings`，仅管理员可见）聚焦全站级配置，包含「站点」与「数据备份」（兼容 `/settings/backup` 快捷路径）。
+- **独立「设置」与「平台设置」应用及内置应用统一按应用授权**（`core/menus.go`、`core/users.go`、`portal/src/builtin.tsx`、`portal/src/pages/Settings.tsx`）：「设置」（`/settings`，个人习惯与消息通知偏好）与「平台设置」（`/platform-settings`，站点与数据备份，兼容 `/settings/backup`）作为两个独立内置应用；所有内置应用（「应用管理」「联系人」「设置」「平台设置」「外观」及开启 `ENABLE_STATS` 时的「统计」）在用户权限页中与第三方应用平级，各自作为独立应用通过 `app_grants`（`builtin:<id>`）按人开关，不再嵌套在「平台」子权限下，同时兼容旧版 `perm_grants` 历史授权。默认开启范围：普通用户默认拥有「联系人」「设置」「外观」，管理员默认拥有全部内置应用。
 - **可视化站点设置**（`core/site.go`、`portal/src/pages/Settings.tsx`）：管理员在「平台设置 → 站点」可实时修改产品名称、上传自定义 Logo 与公安备案图标（PNG/JPEG/WebP 缩放重编码为 PNG，SVG 校验去脚本并以 `Content-Security-Policy: sandbox` 输出，保存在 `core-data/site/`）、备案号、政策链接与是否开放自助注册。`GET /api/platform/site` 优先返回数据库保存的值，未设置时回落到 `.env`；修改后同步更新顶栏字标、登录页标题、浏览器标签标题和图标以及底部公安备案图标。
 - **平台消息通知底座**（`core/notifications.go`、`portal/src/components/NotificationBell.tsx`、`portal/src/browserNotify.ts`）：
   - **站内通知、SSE 实时推送与浏览器系统通知**：`GET /api/platform/notifications/stream` 通过 Server-Sent Events 推送未读数与新通知（取消全局 30 秒写超时并带 `X-Accel-Buffering: no`）。门户顶栏铃铛实时显示未读角标与弹窗提醒，点击通知可按 `link` 直达对应平台页面或模块标签页。用户在「设置 → 消息通知」可开启当前浏览器的系统级桌面通知（基于原生 `Notification` API 与现有 SSE，支持「仅在后台时通知」/「始终通知」，需 HTTPS 或 `localhost`）。已读通知保留 30 天、未读保留 90 天自动清理。

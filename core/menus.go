@@ -7,30 +7,92 @@ import (
 	"github.com/Beane-Big/vibebooth/packages/manifest"
 )
 
-// platformModule 是平台自己的权限表，格式和模块清单一样，id 用保留名 platform，模块不会和它重名。
-// 授权同样存在 perm_grants 里，“用户”应用把它和各模块并排显示。
-// 管理账号不在这里：能管账号的人可以给自己勾上任何权限，等于管理员，所以仍然只给管理员。
-// “成员”只开放“用户”应用里的成员列表和自己的备注，看不到账号和权限。
+// platformModule 代表门户本身（id 用保留名 platform），控制账号能否打开门户。
+// 所有内置应用（应用管理、联系人、设置、平台设置、外观、统计）都与第三方应用一样，
+// 在权限管理中作为独立应用条目按 app_grants 开关，不再堆在“平台”下面的子权限里。
 var platformModule = &Module{Manifest: &manifest.Manifest{
 	ID:   "platform",
 	Name: "平台",
-	Permissions: []manifest.Permission{
-		{ID: permSettings, Name: "设置", Description: "打开“设置”应用，管理个人通知偏好", Default: []string{"user"}},
-		{ID: permModules, Name: "应用管理", Description: "安装、构建、升级和卸载应用", Default: []string{"admin"}},
-		{ID: permMembers, Name: "联系人", Description: "添加和管理平台好友", Default: []string{"admin"}},
-	},
 }}
 
 const (
-	permSettings = "settings"
-	permModules  = "modules"
-	permMembers  = "members"
+	permSettings         = "settings"
+	permPlatformSettings = "platform-settings"
+	permModules          = "modules"
+	permMembers          = "members"
+	permThemes           = "themes"
+	permStats            = "stats"
 )
 
+type builtinAppSpec struct {
+	ID      string   // 存在 app_grants 中的应用 id（builtin:<id>，与首页排序一致，不会和模块重名）
+	Perm    string   // 对应的平台能力标识（同时用于 /me 的 perms、后端接口校验和兼容旧 perm_grants）
+	Name    string
+	Default []string // 默认开启的角色
+	Stats   bool     // 为 true 时受 ENABLE_STATS 开关控制
+}
+
+var builtinAppSpecs = []builtinAppSpec{
+	{ID: "builtin:applications", Perm: permModules, Name: "应用管理", Default: []string{"admin"}},
+	{ID: "builtin:contacts", Perm: permMembers, Name: "联系人", Default: []string{"user"}},
+	{ID: "builtin:settings", Perm: permSettings, Name: "设置", Default: []string{"user"}},
+	{ID: "builtin:platform-settings", Perm: permPlatformSettings, Name: "平台设置", Default: []string{"admin"}},
+	{ID: "builtin:themes", Perm: permThemes, Name: "外观", Default: []string{"user"}},
+	{ID: "builtin:stats", Perm: permStats, Name: "统计", Default: []string{"admin"}, Stats: true},
+}
+
+func builtinAppByID(id string) (builtinAppSpec, bool) {
+	for _, b := range builtinAppSpecs {
+		if b.ID == id {
+			return b, true
+		}
+	}
+	return builtinAppSpec{}, false
+}
+
+func builtinModule(b builtinAppSpec) *Module {
+	return &Module{Manifest: &manifest.Manifest{ID: b.ID, Name: b.Name}}
+}
+
+func builtinAppOverride(b builtinAppSpec, g grants) (bool, bool) {
+	if allowed, ok := g.Apps[b.ID]; ok {
+		return allowed, true
+	}
+	// 兼容旧版存在 perm_grants(platform, perm) 中的授权记录。
+	if allowed, ok := g.Perms[platformModule.ID][b.Perm]; ok {
+		return allowed, true
+	}
+	return false, false
+}
+
+func builtinAppDefault(user *User, b builtinAppSpec) bool {
+	return user.IsAdmin() || hasAnyRole(user.Roles, b.Default)
+}
+
+func builtinAppAllowed(user *User, b builtinAppSpec, g grants) bool {
+	if user.IsAdmin() {
+		return true
+	}
+	if allowed, set := builtinAppOverride(b, g); set {
+		return allowed
+	}
+	return hasAnyRole(user.Roles, b.Default)
+}
+
 // permsFor 返回一个人在某个模块里有的功能权限。不能用这个应用时一项都没有。
+// 对 platformModule，返回当前用户已开通的内置应用对应的能力标识列表。
 func permsFor(user *User, m *Module, g grants) []string {
 	if !appAllowed(user, m, g) {
 		return nil
+	}
+	if m == platformModule {
+		var perms []string
+		for _, b := range builtinAppSpecs {
+			if builtinAppAllowed(user, b, g) {
+				perms = append(perms, b.Perm)
+			}
+		}
+		return perms
 	}
 	return grantedPerms(user, m, g)
 }
@@ -54,6 +116,9 @@ func publicPageDefault(m *Module, g grants) bool {
 // 有单独设置的按设置；没有的，平台默认都能用，模块按菜单的默认值和单独设置至少有一个菜单才能用（和以前一样）。
 // 管理员总能用，避免把自己锁在外面。只有后端的模块没有入口，谁都不能用，它的接口只给其他模块在内部调用。
 func appAllowed(user *User, m *Module, g grants) bool {
+	if b, ok := builtinAppByID(m.ID); ok {
+		return builtinAppAllowed(user, b, g)
+	}
 	if m != platformModule && len(m.Menus) == 0 {
 		return false
 	}

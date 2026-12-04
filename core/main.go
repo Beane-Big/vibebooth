@@ -139,13 +139,13 @@ func (s *Server) routes() http.Handler {
 	})
 	// 站点的公开信息（产品名称、Logo、备案号与注册开关），登录页也要用，不用登录。
 	mux.HandleFunc("GET /api/platform/site", s.handleSite)
-	mux.HandleFunc("PUT /api/platform/site", s.requireRole("admin", s.handleUpdateSite))
+	mux.HandleFunc("PUT /api/platform/site", s.requirePerm(permPlatformSettings, s.handleUpdateSite))
 	mux.HandleFunc("GET /api/platform/site/logo", s.handleSiteLogo)
-	mux.HandleFunc("POST /api/platform/site/logo", s.requireRole("admin", s.handleUploadSiteLogo))
-	mux.HandleFunc("DELETE /api/platform/site/logo", s.requireRole("admin", s.handleDeleteSiteLogo))
+	mux.HandleFunc("POST /api/platform/site/logo", s.requirePerm(permPlatformSettings, s.handleUploadSiteLogo))
+	mux.HandleFunc("DELETE /api/platform/site/logo", s.requirePerm(permPlatformSettings, s.handleDeleteSiteLogo))
 	mux.HandleFunc("GET /api/platform/site/police-icon", s.handleSitePoliceIcon)
-	mux.HandleFunc("POST /api/platform/site/police-icon", s.requireRole("admin", s.handleUploadSitePoliceIcon))
-	mux.HandleFunc("DELETE /api/platform/site/police-icon", s.requireRole("admin", s.handleDeleteSitePoliceIcon))
+	mux.HandleFunc("POST /api/platform/site/police-icon", s.requirePerm(permPlatformSettings, s.handleUploadSitePoliceIcon))
+	mux.HandleFunc("DELETE /api/platform/site/police-icon", s.requirePerm(permPlatformSettings, s.handleDeleteSitePoliceIcon))
 	mux.HandleFunc("GET /api/platform/me", s.requireUser(s.handleMe))
 	mux.HandleFunc("PUT /api/platform/me/photo", s.requireUser(s.handleSetMyPhoto))
 	mux.HandleFunc("PUT /api/platform/me/name", s.requireUser(s.handleSetMyName))
@@ -174,11 +174,11 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/platform/wallpapers", s.requirePerm(permModules, s.handleUploadWallpaper))
 	mux.HandleFunc("DELETE /api/platform/wallpapers/{id}", s.requirePerm(permModules, s.handleDeleteWallpaper))
 	if s.cfg.EnableStats {
-		// 活跃度统计：所有登录的人都会发心跳（统计关着时不记），看统计、开关和清空只给管理员。
+		// 活跃度统计：所有登录的人都会发心跳（统计关着时不记），看统计、开关和清空按“统计”应用权限放行。
 		mux.HandleFunc("POST /api/platform/stats/beat", s.requireUser(s.handleStatsBeat))
-		mux.HandleFunc("GET /api/platform/stats", s.requireRole("admin", s.handleStats))
-		mux.HandleFunc("PUT /api/platform/stats/settings", s.requireRole("admin", s.handleSetStats))
-		mux.HandleFunc("DELETE /api/platform/stats", s.requireRole("admin", s.handleClearStats))
+		mux.HandleFunc("GET /api/platform/stats", s.requirePerm(permStats, s.handleStats))
+		mux.HandleFunc("PUT /api/platform/stats/settings", s.requirePerm(permStats, s.handleSetStats))
+		mux.HandleFunc("DELETE /api/platform/stats", s.requirePerm(permStats, s.handleClearStats))
 	}
 	mux.HandleFunc("GET /api/platform/users", s.requireRole("admin", s.handleListUsers))
 	mux.HandleFunc("POST /api/platform/users", s.requireRole("admin", s.handleCreateUser))
@@ -219,7 +219,25 @@ func (s *Server) handleExtVerifyAdminPassword(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusUnauthorized, "密码不正确")
 		return
 	}
-	ok, err := s.store.CheckAdminPasswordByID(r.Context(), in.UserID, in.Password)
+	user, err := s.store.UserByID(r.Context(), in.UserID)
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	if user == nil || user.Disabled {
+		writeError(w, http.StatusUnauthorized, "密码不正确")
+		return
+	}
+	allowed, err := s.hasPlatformPerm(r, user, permPlatformSettings)
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	if !allowed {
+		writeError(w, http.StatusForbidden, "没有平台设置权限")
+		return
+	}
+	ok, err := s.store.CheckPasswordByID(r.Context(), in.UserID, in.Password)
 	if err != nil {
 		internalError(w, err)
 		return

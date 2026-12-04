@@ -270,8 +270,50 @@ func (s *Server) handleUserMenus(w http.ResponseWriter, r *http.Request, _ *User
 		return
 	}
 	modules := []moduleGrantView{}
-	for _, m := range append([]*Module{platformModule}, s.registry.List()...) {
-		if m != platformModule && len(m.Menus) == 0 {
+	// 1. 门户本身
+	platformView := moduleGrantView{
+		ID:    platformModule.ID,
+		Name:  platformModule.Name,
+		Perms: []grantView{},
+		Menus: []grantView{},
+		Access: grantView{
+			ID:      platformModule.ID,
+			Name:    platformModule.Name,
+			Allowed: appAllowed(target, platformModule, g),
+			Default: true,
+		},
+	}
+	if o, ok := g.Apps[platformModule.ID]; ok {
+		platformView.Access.Override = &o
+	}
+	modules = append(modules, platformView)
+
+	// 2. 所有内置应用（与第三方应用一致，各自独立作为应用条目管理）
+	for _, b := range builtinAppSpecs {
+		if b.Stats && !s.cfg.EnableStats {
+			continue
+		}
+		v := moduleGrantView{
+			ID:    b.ID,
+			Name:  b.Name,
+			Perms: []grantView{},
+			Menus: []grantView{},
+			Access: grantView{
+				ID:      b.ID,
+				Name:    b.Name,
+				Allowed: builtinAppAllowed(target, b, g),
+				Default: builtinAppDefault(target, b),
+			},
+		}
+		if o, ok := builtinAppOverride(b, g); ok {
+			v.Access.Override = &o
+		}
+		modules = append(modules, v)
+	}
+
+	// 3. 所有已安装的第三方应用
+	for _, m := range s.registry.List() {
+		if len(m.Menus) == 0 {
 			continue // 只有后端的模块不在门户里出现，也就没有可设置的
 		}
 		view := moduleGrantView{ID: m.ID, Name: m.Name, Perms: []grantView{}, Menus: []grantView{}}
@@ -280,7 +322,7 @@ func (s *Server) handleUserMenus(w http.ResponseWriter, r *http.Request, _ *User
 		}
 		menus := grantedMenus(target, m, g)
 		view.Access = grantView{ID: m.ID, Name: m.Name, Allowed: appAllowed(target, m, g),
-			Default: target.IsAdmin() || m == platformModule || publicPageDefault(m, g) || len(menus) > 0}
+			Default: target.IsAdmin() || publicPageDefault(m, g) || len(menus) > 0}
 		if o, ok := g.Apps[m.ID]; ok {
 			view.Access.Override = &o
 		}
@@ -319,15 +361,21 @@ func grantFor(user *User, id, name, description string, roles []string, override
 	return v
 }
 
-// moduleByID 按 id 找已安装的模块，platform 是平台自己。
+// moduleByID 按 id 找已安装的模块，platform 是门户本身，builtin:* 是平台内置应用。
 func (s *Server) moduleByID(id string) (*Module, bool) {
 	if id == platformModule.ID {
 		return platformModule, true
 	}
+	if b, ok := builtinAppByID(id); ok {
+		if b.Stats && !s.cfg.EnableStats {
+			return nil, false
+		}
+		return builtinModule(b), true
+	}
 	return s.registry.Get(id)
 }
 
-// handleSetUserApp 单独允许或禁止一个人使用整个应用，module 为 platform 时是门户本身。
+// handleSetUserApp 单独允许或禁止一个人使用整个应用，module 为 platform 时是门户本身，builtin:* 为内置应用。
 func (s *Server) handleSetUserApp(w http.ResponseWriter, r *http.Request, _ *User) {
 	target := s.targetUser(w, r)
 	if target == nil {
@@ -347,6 +395,10 @@ func (s *Server) handleSetUserApp(w http.ResponseWriter, r *http.Request, _ *Use
 	if err := s.store.SetAppGrant(r.Context(), target.ID, in.Module, in.Allowed); err != nil {
 		internalError(w, err)
 		return
+	}
+	// 内置应用改为按应用开关后，同步清理旧 perm_grants(platform, perm) 遗留覆盖，避免恢复默认时受旧记录干扰。
+	if b, ok := builtinAppByID(in.Module); ok {
+		_ = s.store.SetPermGrant(r.Context(), target.ID, platformModule.ID, b.Perm, nil)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

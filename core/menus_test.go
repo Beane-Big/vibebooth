@@ -95,12 +95,17 @@ func TestAppAllowed(t *testing.T) {
 
 func TestPlatformPerms(t *testing.T) {
 	user := &User{Roles: []string{"user"}}
-	if got := permsFor(user, platformModule, grants{}); !slices.Equal(got, []string{permSettings}) {
-		t.Errorf("普通用户默认只有设置，实际 %v", got)
+	if got := permsFor(user, platformModule, grants{}); !slices.Equal(got, []string{permMembers, permSettings, permThemes}) {
+		t.Errorf("普通用户默认应有联系人、设置和外观，实际 %v", got)
 	}
-	g := grants{Perms: grantMap{"platform": {permModules: true}}}
-	if got := permsFor(user, platformModule, g); !slices.Equal(got, []string{permSettings, permModules}) {
-		t.Errorf("单独给了应用管理，实际 %v", got)
+	g := grants{Apps: map[string]bool{
+		"builtin:applications":      true,
+		"builtin:platform-settings": true,
+		"builtin:stats":             true,
+		"builtin:themes":            false,
+	}}
+	if got := permsFor(user, platformModule, g); !slices.Equal(got, []string{permModules, permMembers, permSettings, permPlatformSettings, permStats}) {
+		t.Errorf("按内置应用单独配置后，实际 %v", got)
 	}
 }
 

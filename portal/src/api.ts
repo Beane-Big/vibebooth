@@ -44,8 +44,8 @@ export type Me = User & {
   onboarding?: OnboardingState;
 };
 
-// 平台自己的功能权限，和 core/menus.go 里的 platformModule 一致。
-export type PlatformPerm = "settings" | "modules" | "members";
+// 平台内置应用的权限标识，和 core/menus.go 里的 builtinAppSpecs 一致。
+export type PlatformPerm = "settings" | "platform-settings" | "modules" | "members" | "themes" | "stats";
 
 export const hasPerm = (me: Me, perm: PlatformPerm) => me.perms.includes(perm);
 

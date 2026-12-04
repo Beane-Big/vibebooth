@@ -36,7 +36,7 @@ export const builtinApps: BuiltinApp[] = [
     url: "/contacts",
     icon: <ContactsOutlined />,
     tint: ["#54bcff", "#3168e9"],
-    perm: "everyone",
+    perm: "members",
   },
   {
     id: "settings",
@@ -47,7 +47,7 @@ export const builtinApps: BuiltinApp[] = [
     tint: ["#ff7a6b", "#9b4dff"],
     perm: "settings",
   },
-  // 平台设置只给管理员：站点信息、Logo 备案与数据备份恢复。
+  // 平台设置默认只给管理员，管理员可在权限管理中按需授权给其他用户。
   {
     id: "platform-settings",
     name: "平台设置",
@@ -55,6 +55,7 @@ export const builtinApps: BuiltinApp[] = [
     url: "/platform-settings",
     icon: <SettingOutlined />,
     tint: ["#6b8cff", "#5c4dff"],
+    perm: "platform-settings",
   },
   // 每个人在这里给自己选主题和壁纸；有“应用管理”权限的人还能上传、卸载主题与壁纸，管理员可查看主题开发指引。
   {
@@ -64,9 +65,9 @@ export const builtinApps: BuiltinApp[] = [
     url: "/themes",
     icon: <SkinOutlined />,
     tint: ["#ffc75f", "#ff5f8f"],
-    perm: "everyone",
+    perm: "themes",
   },
-  // 活跃度统计只给管理员：谁在什么时候用了哪个应用属于每个人的隐私。
+  // 活跃度统计默认只给管理员，管理员可在权限管理中按需授权。
   {
     id: "stats",
     name: "统计",
@@ -74,6 +75,7 @@ export const builtinApps: BuiltinApp[] = [
     url: "/stats",
     icon: <BarChartOutlined />,
     tint: ["#5ee7b0", "#0f9f8f"],
+    perm: "stats",
   },
 ];
 

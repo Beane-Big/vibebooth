@@ -1057,8 +1057,8 @@ func (m *BackupManager) sendAdminNotification(title, body, dedup string) {
 func requireAdminRole(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user := auth.UserFrom(r.Context())
-		if user == nil || !slices.Contains(user.Roles, "admin") {
-			writeError(w, http.StatusForbidden, "只有管理员可以操作数据备份", "")
+		if user == nil || !(user.Has("platform-settings") || slices.Contains(user.Roles, "admin")) {
+			writeError(w, http.StatusForbidden, "没有平台设置权限", "")
 			return
 		}
 		next(w, r)

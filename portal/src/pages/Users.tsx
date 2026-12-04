@@ -24,6 +24,7 @@ import {
 } from "antd";
 import { AppstoreOutlined, HomeOutlined, PlusOutlined, SearchOutlined } from "@ant-design/icons";
 import { api, isAdmin, userDisplayName, type AppGrant, type Contact, type Grant, type Me, type Member, type Person, type User, type UserInput, type UserMenus } from "../api";
+import { builtinApps } from "../builtin";
 import ListDetail from "../components/ListDetail";
 import MyPassword from "../components/MyPassword";
 import MyPhoto from "../components/MyPhoto";
@@ -651,12 +652,21 @@ function AppPermissions({ user }: { user: User }) {
         items={shown.map((m) => {
           const items = [...m.perms, ...m.menus];
           const on = items.filter((g) => g.allowed).length;
+          const builtin = m.id.startsWith("builtin:") ? builtinApps.find((b) => b.id === m.id.slice("builtin:".length)) : undefined;
           return {
             key: m.id,
             label: (
               <Flex gap={12} align="center">
                 {m.icon ? (
                   <img src={m.icon} alt="" className="app-grant-icon" />
+                ) : builtin ? (
+                  <Avatar
+                    shape="square"
+                    size={32}
+                    icon={builtin.icon}
+                    className="app-grant-icon"
+                    style={{ background: `linear-gradient(135deg, ${builtin.tint[0]}, ${builtin.tint[1]})` }}
+                  />
                 ) : (
                   <Avatar
                     shape="square"

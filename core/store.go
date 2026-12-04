@@ -825,6 +825,26 @@ func (s *Store) checkPassword(ctx context.Context, username, password string) (*
 	return &u, hash, nil
 }
 
+// CheckPasswordByID 供内部服务（如安装器恢复数据前）二次校验当前操作者密码。
+func (s *Store) CheckPasswordByID(ctx context.Context, userID int64, password string) (bool, error) {
+	var hash string
+	err := s.pool.QueryRow(ctx,
+		`SELECT password_hash FROM users WHERE id = $1 AND NOT disabled`, userID).
+		Scan(&hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if hash == "" {
+		bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+		return false, nil
+	}
+	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil, nil
+}
+
 // CheckAdminPasswordByID 供内部服务（如安装器恢复数据前）二次校验管理员密码。
 func (s *Store) CheckAdminPasswordByID(ctx context.Context, userID int64, password string) (bool, error) {
 	var hash string
