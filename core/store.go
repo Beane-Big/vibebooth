@@ -231,6 +231,15 @@ CREATE TABLE IF NOT EXISTS notification_channels (
 );
 CREATE INDEX IF NOT EXISTS notification_channels_user_idx ON notification_channels (user_id);
 
+-- 每位登录用户的应用通知接收偏好（默认开启，仅关闭或显式配置时写入）。
+CREATE TABLE IF NOT EXISTS user_notification_prefs (
+	user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	app_id     TEXT NOT NULL,
+	enabled    BOOLEAN NOT NULL DEFAULT true,
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	PRIMARY KEY (user_id, app_id)
+);
+
 -- 每位登录用户自己的首页应用排序与隐藏列表（builtin:<id> 表示内置应用，<id> 表示模块）。
 CREATE TABLE IF NOT EXISTS user_home_prefs (
 	user_id     BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

@@ -102,3 +102,22 @@ func TestSendChannelPushFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestValidNotifAppID(t *testing.T) {
+	for id, want := range map[string]bool{
+		"platform":     true,
+		"notes":        true,
+		"family-score": true,
+		"a1":           true,
+		"":             false,
+		"-bad":         false,
+		"bad-":         false,
+		"Bad":          false,
+		"bad/id":       false,
+		"bad id":       false,
+	} {
+		if got := validNotifAppID(id); got != want {
+			t.Errorf("validNotifAppID(%q) = %v, want %v", id, got, want)
+		}
+	}
+}

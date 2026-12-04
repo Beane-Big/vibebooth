@@ -174,12 +174,13 @@ func (s *Server) writeMe(w http.ResponseWriter, r *http.Request, user *User) {
 	}
 	writeJSON(w, http.StatusOK, struct {
 		*User
-		Perms      []string        `json:"perms"`
-		Platform   bool            `json:"platform"`
-		Photo      string          `json:"photo"`
-		Stats      bool            `json:"stats"`
-		Onboarding OnboardingState `json:"onboarding"`
-	}{user, perms, appAllowed(user, platformModule, g), photo, stats, onboarding})
+		Perms          []string        `json:"perms"`
+		Platform       bool            `json:"platform"`
+		Photo          string          `json:"photo"`
+		Stats          bool            `json:"stats"`
+		StatsAvailable bool            `json:"statsAvailable"`
+		Onboarding     OnboardingState `json:"onboarding"`
+	}{user, perms, appAllowed(user, platformModule, g), photo, stats, s.cfg.EnableStats, onboarding})
 }
 
 func (s *Server) currentUser(r *http.Request) (*User, error) {

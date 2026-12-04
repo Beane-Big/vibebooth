@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { App as AntApp, Badge, Button, Empty, Flex, List, Popover, Spin, Typography } from "antd";
 import { BellOutlined, CheckOutlined, DeleteOutlined } from "@ant-design/icons";
 import { api, type NotificationItem } from "../api";
+import { shouldTriggerBrowserNotify, showBrowserNotification } from "../browserNotify";
 
 export default function NotificationBell({ onNavigate }: { onNavigate: (link: string) => void }) {
   const { notification } = AntApp.useApp();
@@ -44,19 +45,28 @@ export default function NotificationBell({ onNavigate }: { onNavigate: (link: st
         setUnreadCount(data.unreadCount ?? 0);
         const n = data.notification;
         setItems((prev) => [n, ...prev.filter((x) => x.id !== n.id)].slice(0, 50));
+        const openItem = n.link
+          ? () => {
+              api.markNotificationRead(n.id).catch(() => {});
+              setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, readAt: new Date().toISOString() } : x)));
+              onNavigateRef.current(n.link);
+            }
+          : undefined;
         notification.info({
           message: n.title,
           description: n.body || undefined,
           placement: "topRight",
           duration: 5,
-          onClick: n.link
-            ? () => {
-                api.markNotificationRead(n.id).catch(() => {});
-                setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, readAt: new Date().toISOString() } : x)));
-                onNavigateRef.current(n.link);
-              }
-            : undefined,
+          onClick: openItem,
         });
+        if (shouldTriggerBrowserNotify()) {
+          showBrowserNotification({
+            title: n.title,
+            body: n.body || undefined,
+            tag: `vb-notif-${n.id}`,
+            onClick: openItem,
+          });
+        }
       } catch {}
     });
     return () => es.close();

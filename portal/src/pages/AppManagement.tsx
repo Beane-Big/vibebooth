@@ -3,7 +3,6 @@ import { Tabs } from "antd";
 import { isAdmin, type Me } from "../api";
 import Modules from "./Modules";
 import AppDevGuide from "./builder/AppDevGuide";
-import BuilderHome from "./builder/Home";
 import BuilderSettings from "./builder/Settings";
 import "./builder/styles.css";
 
@@ -12,7 +11,7 @@ const seenKey = (userId: number) => `vb:app-mgmt-seen:${userId}`;
 function initialTab(admin: boolean, entryPath: string, userId: number, hasModules: boolean): string {
   if (!admin) return "modules";
   if (entryPath === "/applications/dev") return "dev";
-  if (entryPath.startsWith("/applications/build")) return "build";
+  if (entryPath.startsWith("/applications/build")) return "modules";
   try {
     const seen = localStorage.getItem(seenKey(userId)) === "1";
     if (!seen && !hasModules) {
@@ -24,7 +23,7 @@ function initialTab(admin: boolean, entryPath: string, userId: number, hasModule
   return "modules";
 }
 
-// 安装管理、构建与开发指引共用一个应用入口，构建与开发仅管理员可用。
+// 应用管理（整合软件包安装、源码包构建与已安装应用管理）与应用开发指引共用入口。
 export default function AppManagement({
   me,
   entryPath,
@@ -36,15 +35,15 @@ export default function AppManagement({
 }) {
   const admin = isAdmin(me);
   const [activeKey, setActiveKey] = useState(() => initialTab(admin, entryPath, me.id, hasModules));
-  const [settings, setSettings] = useState(entryPath === "/applications/build/settings");
+  const [buildSettings, setBuildSettings] = useState(entryPath === "/applications/build/settings");
 
   useEffect(() => {
     if (!admin) return;
     if (entryPath === "/applications/dev") {
       setActiveKey("dev");
     } else if (entryPath.startsWith("/applications/build")) {
-      setActiveKey("build");
-      setSettings(entryPath === "/applications/build/settings");
+      setActiveKey("modules");
+      setBuildSettings(entryPath === "/applications/build/settings");
     }
   }, [admin, entryPath]);
 
@@ -56,23 +55,30 @@ export default function AppManagement({
         {
           key: "modules",
           label: "应用管理",
-          children: <Modules canManageAccess={admin} />,
+          children:
+            admin && buildSettings ? (
+              <BuilderSettings onBack={() => setBuildSettings(false)} />
+            ) : (
+              <Modules
+                canManageAccess={admin}
+                canBuild={admin}
+                onBuildSettings={() => setBuildSettings(true)}
+              />
+            ),
         },
         ...(admin
           ? [
               {
-                key: "build",
-                label: "应用构建",
-                children: settings ? (
-                  <BuilderSettings onBack={() => setSettings(false)} />
-                ) : (
-                  <BuilderHome onSettings={() => setSettings(true)} />
-                ),
-              },
-              {
                 key: "dev",
                 label: "应用开发",
-                children: <AppDevGuide onGoBuild={() => setActiveKey("build")} />,
+                children: (
+                  <AppDevGuide
+                    onGoBuild={() => {
+                      setBuildSettings(false);
+                      setActiveKey("modules");
+                    }}
+                  />
+                ),
               },
             ]
           : []),

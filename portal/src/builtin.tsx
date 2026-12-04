@@ -80,11 +80,15 @@ export const builtinAliases: Record<string, string> = {
   "/contacts/accounts": "/contacts",
   "/themes/wallpapers": "/themes",
   "/themes/dev": "/themes",
+  "/settings/notifications": "/settings",
   "/settings/backup": "/settings",
 };
 
 // 这个人能看到的自带应用。其他人输入网址也只会看到首页，接口本身也会拒绝。
 export const builtinAppsFor = (me: Me) =>
-  builtinApps.filter((app) => (app.perm === "everyone" || (app.perm ? hasPerm(me, app.perm) : isAdmin(me))));
+  builtinApps.filter((app) => {
+    if (app.id === "stats" && me.statsAvailable === false) return false;
+    return app.perm === "everyone" || (app.perm ? hasPerm(me, app.perm) : isAdmin(me));
+  });
 
 export const isBuiltinURL = (url: string) => builtinApps.some((app) => !app.embedded && app.url === url);

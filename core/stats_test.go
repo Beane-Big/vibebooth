@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 func TestDeviceType(t *testing.T) {
 	cases := []struct {
@@ -33,5 +37,35 @@ func TestBuiltinStatsApp(t *testing.T) {
 		if got := builtinStatsApp.MatchString(app); got != want {
 			t.Errorf("%q: got %v, want %v", app, got, want)
 		}
+	}
+}
+
+func TestParseBoolEnv(t *testing.T) {
+	t.Setenv("TEST_ENABLE_STATS", "")
+	if !parseBoolEnv("TEST_ENABLE_STATS", true) {
+		t.Fatal("empty env should use fallback true")
+	}
+	for _, v := range []string{"false", "FALSE", "0", "off", "no"} {
+		t.Setenv("TEST_ENABLE_STATS", v)
+		if parseBoolEnv("TEST_ENABLE_STATS", true) {
+			t.Errorf("parseBoolEnv(%q) = true, want false", v)
+		}
+	}
+	for _, v := range []string{"true", "1", "on", "yes"} {
+		t.Setenv("TEST_ENABLE_STATS", v)
+		if !parseBoolEnv("TEST_ENABLE_STATS", false) {
+			t.Errorf("parseBoolEnv(%q) = false, want true", v)
+		}
+	}
+}
+
+func TestStatsRoutesDisabled(t *testing.T) {
+	s := &Server{cfg: config{EnableStats: false}}
+	h := s.routes()
+	req := httptest.NewRequest(http.MethodPost, "/api/platform/stats/beat", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("POST /api/platform/stats/beat with EnableStats=false got %d, want 404", rec.Code)
 	}
 }

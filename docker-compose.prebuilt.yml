@@ -65,6 +65,7 @@ services:
       AUTH_PRIVACY_URL: ${AUTH_PRIVACY_URL:-}
       ICP_BEIAN: ${ICP_BEIAN:-}
       POLICE_BEIAN: ${POLICE_BEIAN:-}
+      ENABLE_STATS: ${ENABLE_STATS:-true}
       STATS_TIMEZONE: ${STATS_TIMEZONE:-Asia/Shanghai}
     volumes:
       - core-data:/data

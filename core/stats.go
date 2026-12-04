@@ -22,6 +22,9 @@ const (
 var builtinStatsApp = regexp.MustCompile(`^portal(:[a-z][a-z0-9-]{0,30})?$`)
 
 func (s *Server) statsEnabled(ctx context.Context) (bool, error) {
+	if !s.cfg.EnableStats {
+		return false, nil
+	}
 	v, err := s.store.Setting(ctx, statsEnabledKey)
 	return v == "true", err
 }

@@ -19,13 +19,23 @@ import {
 import { LogCollapse, PackagesDragger, ResultAlert, type OperationResult } from "../components/PackageUpload";
 import { useInstallContext } from "../installContext";
 import { inspectDroppedZip } from "../zipInspect";
+import BuilderHome, { enqueueAutoInstall } from "./builder/Home";
+import { api as builderApi, BUILDS_CHANGED_EVENT, maxSourceMB } from "./builder/api";
 
-// 排队安装的一个模块包。confirm 表示模块声明了特权，等管理员确认；确认后带上 allowPrivileges 重新排队。
-type QueueStatus = "waiting" | "uploading" | "installing" | "done" | "failed" | "confirm";
+// 排队处理的一个压缩包：上传时在浏览器端自动识别是软件包还是源码包。
+// confirm 表示软件包声明了特权，等管理员确认；确认后带上 allowPrivileges 重新排队。
+type QueueKind = "inspecting" | "package" | "source" | "invalid";
+type QueueStatus = "inspecting" | "waiting" | "uploading" | "installing" | "done" | "failed" | "confirm";
+
 type QueueItem = {
   key: number;
   file: File;
+  kind: QueueKind;
   moduleId?: string;
+  moduleName?: string;
+  version?: string;
+  // 源码包专用：构建成功后自动安装。
+  installAfter: boolean;
   scope: AppScope;
   scopeTouched?: boolean;
   status: QueueStatus;
@@ -37,20 +47,61 @@ type QueueItem = {
   allowPrivileges: boolean;
 };
 
+const kindTag: Record<QueueKind, { color?: string; text: string }> = {
+  inspecting: { text: "识别中" },
+  package: { color: "green", text: "软件包" },
+  source: { color: "blue", text: "源码包" },
+  invalid: { color: "error", text: "无效包" },
+};
+
 const statusTag: Record<QueueStatus, { color?: string; text: string }> = {
-  waiting: { text: "排队中" },
+  inspecting: { text: "识别中" },
+  waiting: { text: "待处理" },
   uploading: { color: "processing", text: "上传中" },
   installing: { color: "processing", text: "安装中" },
-  done: { color: "success", text: "已安装" },
+  done: { color: "success", text: "已完成" },
   failed: { color: "error", text: "失败" },
   confirm: { color: "warning", text: "待确认特权" },
 };
 
 let nextKey = 1;
 
-// 应用管理：上传模块包安装或升级，卸载模块。安装和卸载都不会重启平台和其他应用。
-// 一次可以选多个模块包，按加入的顺序一个一个上传、安装：安装器同一时间只装一个，一起传也只是排队，还会抢带宽。
-export default function Modules({ canManageAccess }: { canManageAccess: boolean }) {
+function actionButtonText(queue: QueueItem[], running: boolean): string {
+  if (running) {
+    const active = queue.find((it) => it.status === "uploading" || it.status === "installing");
+    if (active?.kind === "source") return "上传构建中";
+    return "安装中";
+  }
+  const waiting = queue.filter((it) => it.status === "waiting");
+  if (waiting.length === 0) {
+    if (queue.some((it) => it.status === "inspecting")) return "识别中";
+    return "开始";
+  }
+  const pkgs = waiting.filter((it) => it.kind === "package");
+  const srcs = waiting.filter((it) => it.kind === "source");
+  if (pkgs.length > 0 && srcs.length > 0) {
+    return `开始构建与安装（${waiting.length} 个）`;
+  }
+  if (srcs.length > 0) {
+    const allInstall = srcs.every((it) => it.installAfter);
+    const noneInstall = srcs.every((it) => !it.installAfter);
+    if (allInstall) return srcs.length > 1 ? `构建并安装（${srcs.length} 个）` : "构建并安装";
+    if (noneInstall) return srcs.length > 1 ? `开始构建（${srcs.length} 个）` : "开始构建";
+    return `开始构建（${srcs.length} 个）`;
+  }
+  return pkgs.length > 1 ? `安装（${pkgs.length} 个）` : "安装";
+}
+
+// 应用管理：统一上传源码包（在线构建并安装）或软件包（直接安装），管理已安装应用，并查看构建记录。
+export default function Modules({
+  canManageAccess,
+  canBuild = false,
+  onBuildSettings,
+}: {
+  canManageAccess: boolean;
+  canBuild?: boolean;
+  onBuildSettings?: () => void;
+}) {
   const { message } = AntApp.useApp();
   const installCtx = useInstallContext();
   const [access, setAccess] = useState<Record<string, AppAccess>>({});
@@ -92,10 +143,10 @@ export default function Modules({ canManageAccess }: { canManageAccess: boolean 
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const queueRef = useRef(queue);
   queueRef.current = queue;
-  // 正在按顺序安装队列；装完最后一个排队的包后自动停下。
+  // 正在按顺序处理队列；处理完最后一个排队的包后自动停下。
   const [running, setRunning] = useState(false);
   const [uninstalling, setUninstalling] = useState(false);
-  // 最近一次卸载的结果和日志。安装的结果显示在队列里每个包的下面。
+  // 最近一次卸载的结果和日志。安装/构建提交的结果显示在队列里每个包的下面。
   const [result, setResult] = useState<OperationResult | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [purge, setPurge] = useState(false);
@@ -116,7 +167,7 @@ export default function Modules({ canManageAccess }: { canManageAccess: boolean 
     return () => window.removeEventListener(APPS_CHANGED_EVENT, onAppsChanged);
   }, [canManageAccess]);
 
-  // 平台现有权限范围加载或变更后，同步更新尚未手动改过权限的待安装包默认值。
+  // 平台现有权限范围加载或变更后，同步更新尚未手动改过权限的待处理包默认值。
   useEffect(() => {
     if (!canManageAccess) return;
     setQueue((q) =>
@@ -132,54 +183,134 @@ export default function Modules({ canManageAccess }: { canManageAccess: boolean 
     setQueue((q) => q.map((it) => (it.key === key ? { ...it, ...change } : it)));
   }
 
-  // 同一个文件已经在队列里、还没装好时不重复加。超过大小上限的在浏览器里就标成失败，不用传完才被拒。
-  // 识别到已有模块包时，默认权限范围沿用平台上已有的配置；新装应用保持默认“按权限访问”。
+  // 选入压缩包时在浏览器端拦截解析，区分软件包、源码包和无效包，并标出对应标签与大小限制。
   function add(files: File[]) {
     setResult(null);
     const same = (a: File, b: File) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
     const dedup = files.filter((f, i) => files.findIndex((o) => same(o, f)) === i);
     const fresh = dedup.filter((f) => !queueRef.current.some((it) => it.status !== "done" && same(it.file, f)));
     if (fresh.length === 0) return;
-    const items: QueueItem[] = fresh.map((file) => {
-      const tooLarge = file.size > maxPackageMB * 1024 * 1024;
-      return {
-        key: nextKey++,
-        file,
-        scope: defaultAppScope,
-        status: tooLarge ? "failed" : "waiting",
-        progress: 0,
-        message: tooLarge ? `模块包不能超过 ${maxPackageMB} MB` : "",
-        log: "",
-        privileges: [],
-        allowPrivileges: false,
-      };
-    });
+
+    const items: QueueItem[] = fresh.map((file) => ({
+      key: nextKey++,
+      file,
+      kind: "inspecting",
+      installAfter: true,
+      scope: defaultAppScope,
+      status: "inspecting",
+      progress: 0,
+      message: "",
+      log: "",
+      privileges: [],
+      allowPrivileges: false,
+    }));
     setQueue((q) => [...q, ...items]);
-    if (!canManageAccess) return;
+
     for (const item of items) {
-      if (item.status !== "waiting") continue;
       void inspectDroppedZip(item.file)
         .then((inspected) => {
           if (inspected.iconUrl?.startsWith("blob:")) URL.revokeObjectURL(inspected.iconUrl);
-          const moduleId = inspected.manifest?.id;
-          if (!moduleId) return;
-          setQueue((q) =>
-            q.map((it) => {
-              if (it.key !== item.key) return it;
-              const existingScope = accessRef.current[moduleId]?.scope;
-              return {
-                ...it,
+          if (inspected.kind === "theme") {
+            patch(item.key, {
+              kind: "invalid",
+              status: "failed",
+              message: "这是主题包，请前往「外观」安装",
+            });
+            return;
+          }
+          if (inspected.kind === "invalid") {
+            patch(item.key, {
+              kind: "invalid",
+              status: "failed",
+              message: inspected.error || "无法识别该压缩包，请确认是应用软件包或源码包",
+            });
+            return;
+          }
+          const m = inspected.manifest;
+          const moduleId = m?.id;
+          const existingScope = canManageAccess && moduleId ? accessRef.current[moduleId]?.scope : undefined;
+          if (inspected.kind === "source") {
+            if (!canBuild) {
+              patch(item.key, {
+                kind: "source",
                 moduleId,
-                scope: !it.scopeTouched && existingScope ? existingScope : it.scope,
-              };
-            }),
+                moduleName: m?.name,
+                version: m?.version,
+                status: "failed",
+                message: "仅管理员可以上传源码包进行构建",
+              });
+              return;
+            }
+            if (item.file.size > maxSourceMB * 1024 * 1024) {
+              patch(item.key, {
+                kind: "source",
+                moduleId,
+                moduleName: m?.name,
+                version: m?.version,
+                status: "failed",
+                message: `源码包不能超过 ${maxSourceMB} MB`,
+              });
+              return;
+            }
+            setQueue((q) =>
+              q.map((it) =>
+                it.key === item.key
+                  ? {
+                      ...it,
+                      kind: "source",
+                      moduleId,
+                      moduleName: m?.name,
+                      version: m?.version,
+                      scope: !it.scopeTouched && existingScope ? existingScope : it.scope,
+                      status: "waiting",
+                      message: "",
+                    }
+                  : it,
+              ),
+            );
+            return;
+          }
+
+          // 软件包
+          if (item.file.size > maxPackageMB * 1024 * 1024) {
+            patch(item.key, {
+              kind: "package",
+              moduleId,
+              moduleName: m?.name,
+              version: m?.version,
+              status: "failed",
+              message: `软件包不能超过 ${maxPackageMB} MB`,
+            });
+            return;
+          }
+          setQueue((q) =>
+            q.map((it) =>
+              it.key === item.key
+                ? {
+                    ...it,
+                    kind: "package",
+                    moduleId,
+                    moduleName: m?.name,
+                    version: m?.version,
+                    scope: !it.scopeTouched && existingScope ? existingScope : it.scope,
+                    status: "waiting",
+                    message: "",
+                  }
+                : it,
+            ),
           );
         })
-        .catch(() => {});
+        .catch(() => {
+          patch(item.key, {
+            kind: "invalid",
+            status: "failed",
+            message: "读取压缩包失败，请确认文件未损坏",
+          });
+        });
     }
   }
 
-  // 队列在跑、手上没有正在装的包时，取下一个排队的包；没有了就停下。
+  // 队列在跑、手上没有正在处理的包时，取下一个排队的包；没有了就停下。
   useEffect(() => {
     if (!running || queue.some((it) => it.status === "uploading" || it.status === "installing")) return;
     const next = queue.find((it) => it.status === "waiting");
@@ -187,10 +318,37 @@ export default function Modules({ canManageAccess }: { canManageAccess: boolean 
       setRunning(false);
       return;
     }
-    install(next);
+    if (next.kind === "source") {
+      void submitSource(next);
+    } else {
+      void installPackage(next);
+    }
   }, [running, queue]);
 
-  async function install(item: QueueItem) {
+  async function submitSource(item: QueueItem) {
+    patch(item.key, { status: "uploading", progress: 0, message: "", log: "" });
+    try {
+      const build = await builderApi.upload(item.file, item.installAfter, (f) => {
+        patch(item.key, { progress: f });
+      });
+      if (item.installAfter) {
+        enqueueAutoInstall(build.id, item.scope);
+      }
+      window.dispatchEvent(new CustomEvent(BUILDS_CHANGED_EVENT));
+      patch(item.key, {
+        status: "done",
+        progress: 1,
+        message: item.installAfter ? "已提交构建，构建成功后将自动安装。" : "已提交构建队列。",
+      });
+    } catch (err) {
+      patch(item.key, {
+        status: "failed",
+        message: err instanceof Error ? err.message : "上传源码包失败",
+      });
+    }
+  }
+
+  async function installPackage(item: QueueItem) {
     patch(item.key, { status: "uploading", progress: 0, message: "", log: "" });
     const inspected = await inspectDroppedZip(item.file).catch(() => null);
     const m = inspected?.manifest;
@@ -294,17 +452,17 @@ export default function Modules({ canManageAccess }: { canManageAccess: boolean 
   }
 
   const waiting = queue.filter((it) => it.status === "waiting").length;
+  const inspecting = queue.some((it) => it.status === "inspecting");
   const finished = queue.filter((it) => it.status === "done").length;
 
   return (
     <Flex vertical gap={16}>
-      <Card title="安装或升级应用">
+      <Card title={canBuild ? "安装或构建应用" : "安装或升级应用"}>
         <Flex vertical gap={16}>
-          <Typography.Text type="secondary">
-            上传模块包（zip）：构建器构建出的软件包，或者在模块仓库里用 <code>npm run pack</code>{" "}
-            生成的。已安装的应用会升级到包里的版本，数据保留。可以一次选多个，按列表顺序一个一个安装；有依赖的应用，把它依赖的应用排在前面。
-          </Typography.Text>
-          <PackagesDragger onAdd={add} text="点击或把模块包拖到这里，可以多选" />
+          <PackagesDragger
+            onAdd={add}
+            text={canBuild ? "点击或将源码包 / 软件包拖到这里，自动识别类型" : "点击或把软件包拖到这里，可以多选"}
+          />
           {queue.length > 0 && (
             <List
               size="small"
@@ -315,8 +473,10 @@ export default function Modules({ canManageAccess }: { canManageAccess: boolean 
                   <QueueRow
                     item={it}
                     canManageAccess={canManageAccess}
+                    canBuild={canBuild}
                     uninstalling={uninstalling}
                     onScopeChange={(scope) => patch(it.key, { scope, scopeTouched: true })}
+                    onToggleInstallAfter={(installAfter) => patch(it.key, { installAfter })}
                     onRetry={() => requeue(it)}
                     onConfirm={() => requeue(it, true)}
                     onRemove={() => setQueue((q) => q.filter((x) => x.key !== it.key))}
@@ -330,19 +490,19 @@ export default function Modules({ canManageAccess }: { canManageAccess: boolean 
               <Button
                 type="primary"
                 onClick={() => setRunning(true)}
-                disabled={running || waiting === 0 || uninstalling}
-                loading={running}
+                disabled={running || waiting === 0 || inspecting || uninstalling}
+                loading={running || inspecting}
               >
-                {running ? "安装中" : waiting > 1 ? `安装（${waiting} 个）` : "安装"}
+                {actionButtonText(queue, running)}
               </Button>
               <Button onClick={() => setQueue((q) => q.filter((it) => it.status !== "done"))} disabled={finished === 0}>
-                清除已安装的
+                清除已完成
               </Button>
             </Space>
           )}
           {running && (
             <Typography.Text type="secondary">
-              上传中的包传完之前不要关掉页面。已经开始安装的包关掉页面也会装完，但排在后面的包不会再装。
+              上传完成前请勿关闭页面；已开始构建或安装的任务在关闭页面后仍会在后台继续。
             </Typography.Text>
           )}
         </Flex>
@@ -422,44 +582,62 @@ export default function Modules({ canManageAccess }: { canManageAccess: boolean 
           )}
         />
       </Card>
+
+      {canBuild && onBuildSettings && <BuilderHome hideUpload onSettings={onBuildSettings} />}
     </Flex>
   );
 }
 
-// QueueRow 是队列里的一个模块包：文件名、状态、上传进度、结果和日志，以及按状态能做的操作。
+// QueueRow 是队列里的一个压缩包：包类型标签、文件名、状态、上传进度、源码包构建后安装选项以及按状态能做的操作。
 function QueueRow({
   item,
   canManageAccess,
+  canBuild,
   uninstalling,
   onScopeChange,
+  onToggleInstallAfter,
   onRetry,
   onConfirm,
   onRemove,
 }: {
   item: QueueItem;
   canManageAccess: boolean;
-  // 正在卸载时不能重试或确认安装，和卸载时不能点“安装”一样。
+  canBuild: boolean;
   uninstalling: boolean;
   onScopeChange: (scope: AppScope) => void;
+  onToggleInstallAfter: (installAfter: boolean) => void;
   onRetry: () => void;
   onConfirm: () => void;
   onRemove: () => void;
 }) {
-  const tag = statusTag[item.status];
-  const active = item.status === "uploading" || item.status === "installing";
-  const tooLarge = item.file.size > maxPackageMB * 1024 * 1024;
+  const kTag = kindTag[item.kind];
+  const sTag = statusTag[item.status];
+  const active = item.status === "uploading" || item.status === "installing" || item.status === "inspecting";
+  const maxMB = item.kind === "source" ? maxSourceMB : maxPackageMB;
+  const tooLarge = item.file.size > maxMB * 1024 * 1024;
+  const canRetry = item.status === "failed" && !tooLarge && item.kind !== "invalid" && !(item.kind === "source" && !canBuild);
+  const showScope =
+    canManageAccess &&
+    ((item.kind === "package" && !tooLarge) || (item.kind === "source" && canBuild && item.installAfter && !tooLarge));
+
   return (
     <Flex vertical gap={8} style={{ width: "100%" }}>
       <Flex justify="space-between" align="center" gap={12} wrap>
         <Flex vertical gap={4} style={{ minWidth: 200, flex: 1 }}>
           <Space size={8} wrap>
+            <Tag color={kTag.color}>{kTag.text}</Tag>
             <Typography.Text strong>{item.file.name}</Typography.Text>
-            <Tag
-              className={item.status === "installing" ? "tag-progress" : undefined}
-              color={tag.color}
-            >
-              {tag.text}
-            </Tag>
+            {item.moduleName && (
+              <Typography.Text type="secondary">
+                {item.moduleName}
+                {item.version ? ` ${item.version}` : ""}
+              </Typography.Text>
+            )}
+            {item.status !== "inspecting" && (
+              <Tag className={item.status === "installing" ? "tag-progress" : undefined} color={sTag.color}>
+                {sTag.text}
+              </Tag>
+            )}
           </Space>
           <Typography.Text type="secondary">
             {formatSize(item.file.size)}
@@ -468,18 +646,27 @@ function QueueRow({
           </Typography.Text>
         </Flex>
         <Space wrap>
-          {canManageAccess && (
+          {item.kind === "source" && canBuild && !tooLarge && (
+            <Checkbox
+              checked={item.installAfter}
+              disabled={active || item.status === "done"}
+              onChange={(e) => onToggleInstallAfter(e.target.checked)}
+            >
+              构建后安装
+            </Checkbox>
+          )}
+          {showScope && (
             <Select
               size="small"
               aria-label={`${item.file.name}权限范围`}
               value={item.scope}
               style={{ minWidth: 120 }}
-              disabled={active || item.status === "done" || tooLarge}
+              disabled={active || item.status === "done"}
               onChange={onScopeChange}
               options={appScopeOptions}
             />
           )}
-          {item.status === "failed" && !tooLarge && (
+          {canRetry && (
             <Button size="small" onClick={onRetry} disabled={uninstalling}>
               重试
             </Button>

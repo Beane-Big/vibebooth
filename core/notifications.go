@@ -137,6 +137,9 @@ func (s *Server) mountNotifications(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/platform/notification-channels/{id}", s.requireUser(s.handleDeleteChannel))
 	mux.HandleFunc("POST /api/platform/notification-channels/{id}/test", s.requireUser(s.handleTestChannel))
 
+	mux.HandleFunc("GET /api/platform/notification-prefs", s.requireUser(s.handleListNotificationPrefs))
+	mux.HandleFunc("PUT /api/platform/notification-prefs/{appId}", s.requireUser(s.handleSetNotificationPref))
+
 	// 对外内部接口：给模块后端在内部网络调用（http://core:8080/api/platform/ext/v1/notifications），网关不转发。
 	mux.HandleFunc("POST /api/platform/ext/v1/notifications", func(w http.ResponseWriter, r *http.Request) {
 		var in pushInput
@@ -356,9 +359,17 @@ func (s *Server) notify(ctx context.Context, in pushInput) (int, error) {
 		return 0, nil
 	}
 
+	disabledUsers, err := s.disabledNotificationUsers(ctx, userIDs, appID)
+	if err != nil {
+		slog.Warn("读取用户通知偏好失败，按默认允许发送", "appId", appID, "err", err)
+	}
+
 	delivered := 0
 	var offlineAdminTargeted bool
 	for _, uid := range userIDs {
+		if disabledUsers[uid] {
+			continue
+		}
 		n, err := s.insertOrMergeNotification(ctx, uid, appID, title, body, link, dedupKey)
 		if err != nil {
 			slog.Error("写入通知失败", "userId", uid, "appId", appID, "err", err)
@@ -875,4 +886,137 @@ func (s *Server) cleanupNotifications(ctx context.Context) {
 			prune()
 		}
 	}
+}
+
+// ---- 个人级按应用通知接收偏好 ----
+
+type notificationAppPref struct {
+	AppID   string `json:"appId"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+}
+
+func validNotifAppID(id string) bool {
+	if id == "" || len(id) > 40 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			continue
+		}
+		if c == '-' && i > 0 && i < len(id)-1 {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (s *Server) disabledNotificationUsers(ctx context.Context, userIDs []int64, appID string) (map[int64]bool, error) {
+	if s.store == nil || len(userIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.store.pool.Query(ctx, `
+		SELECT user_id
+		FROM user_notification_prefs
+		WHERE user_id = ANY($1) AND app_id = $2 AND NOT enabled`,
+		userIDs, appID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	disabled := map[int64]bool{}
+	for rows.Next() {
+		var uid int64
+		if err := rows.Scan(&uid); err != nil {
+			return nil, err
+		}
+		disabled[uid] = true
+	}
+	return disabled, rows.Err()
+}
+
+func (s *Server) handleListNotificationPrefs(w http.ResponseWriter, r *http.Request, me *User) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	rows, err := s.store.pool.Query(r.Context(), `SELECT app_id, enabled FROM user_notification_prefs WHERE user_id = $1`, me.ID)
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	defer rows.Close()
+	prefs := map[string]bool{}
+	for rows.Next() {
+		var appID string
+		var enabled bool
+		if err := rows.Scan(&appID, &enabled); err != nil {
+			internalError(w, err)
+			return
+		}
+		prefs[appID] = enabled
+	}
+	if err := rows.Err(); err != nil {
+		internalError(w, err)
+		return
+	}
+
+	g, err := s.store.Grants(r.Context(), me.ID)
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	enabledOf := func(appID string) bool {
+		if v, ok := prefs[appID]; ok {
+			return v
+		}
+		return true
+	}
+
+	items := []notificationAppPref{
+		{AppID: "platform", Name: "平台消息", Enabled: enabledOf("platform")},
+	}
+	if s.registry != nil {
+		for _, m := range s.registry.List() {
+			if !appAllowed(me, m, g) {
+				continue
+			}
+			name := m.Name
+			if name == "" {
+				name = m.ID
+			}
+			items = append(items, notificationAppPref{
+				AppID:   m.ID,
+				Name:    name,
+				Enabled: enabledOf(m.ID),
+			})
+		}
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *Server) handleSetNotificationPref(w http.ResponseWriter, r *http.Request, me *User) {
+	appID := strings.TrimSpace(r.PathValue("appId"))
+	if !validNotifAppID(appID) {
+		writeError(w, http.StatusBadRequest, "无效的应用标识")
+		return
+	}
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	_, err := s.store.pool.Exec(r.Context(), `
+		INSERT INTO user_notification_prefs (user_id, app_id, enabled, updated_at)
+		VALUES ($1, $2, $3, now())
+		ON CONFLICT (user_id, app_id)
+		DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()`,
+		me.ID, appID, in.Enabled,
+	)
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"appId": appID, "enabled": in.Enabled})
 }

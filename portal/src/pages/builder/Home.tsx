@@ -67,8 +67,23 @@ function loadAuto(): AutoInstall[] {
   }
 }
 
+export function enqueueAutoInstall(id: number, scope: AppScope) {
+  const next = [...loadAuto().filter((item) => item.id !== id), { id, scope }];
+  try {
+    sessionStorage.setItem(AUTO_KEY, JSON.stringify(next));
+  } catch {
+    // 忽略存储受限错误。
+  }
+}
+
 // 构建器首页：上传源码包、查看构建记录，日志在记录下方展开；成功的可以下载软件包或一键装到本平台。
-export default function Home({ onSettings }: { onSettings: () => void }) {
+export default function Home({
+  onSettings,
+  hideUpload = false,
+}: {
+  onSettings: () => void;
+  hideUpload?: boolean;
+}) {
   const installCtx = useInstallContext();
   const [me, setMe] = useState<Me | null>(null);
   const [rules, setRules] = useState<Rules | null>(null);
@@ -166,7 +181,10 @@ export default function Home({ onSettings }: { onSettings: () => void }) {
     };
     syncAccess();
     load();
-    const onBuildsChanged = () => load();
+    const onBuildsChanged = () => {
+      setAuto(loadAuto());
+      load();
+    };
     window.addEventListener(BUILDS_CHANGED_EVENT, onBuildsChanged);
     window.addEventListener(APPS_CHANGED_EVENT, syncAccess);
     return () => {
@@ -490,53 +508,72 @@ export default function Home({ onSettings }: { onSettings: () => void }) {
 
   return (
     <section className="builder-page">
-      <Card
-        title="上传源码包"
-        extra={
-          <Space>
-            <Button href={skillUrl} icon={<DownloadOutlined />}>
-              下载开发 Skill
-            </Button>
-            {me?.menus.includes("settings") && (
-              <Button onClick={onSettings} icon={<SettingOutlined />}>
-                设置
+      {!hideUpload && (
+        <Card
+          title="上传源码包"
+          extra={
+            <Space>
+              <Button href={skillUrl} icon={<DownloadOutlined />}>
+                下载开发 Skill
               </Button>
-            )}
-          </Space>
+              {me?.menus.includes("settings") && (
+                <Button onClick={onSettings} icon={<SettingOutlined />}>
+                  设置
+                </Button>
+              )}
+            </Space>
+          }
+        >
+          <form className="stack" onSubmit={upload}>
+            <Typography.Text type="secondary">
+              服务器会按仓库里的 compose.yaml 和 Dockerfile 构建出软件包。模块的
+              id、名称和版本都以源码包里的 module.yaml 为准。
+            </Typography.Text>
+            <FileDrop
+              files={files}
+              errors={fileErrors}
+              uploading={uploading}
+              canInstall={Boolean(me?.admin)}
+              onAdd={add}
+              onRemove={removeFile}
+              onToggleInstall={toggleInstall}
+              onChangeScope={changeScope}
+              onError={setError}
+            />
+            <div className="actions">
+              <Button
+                type="primary"
+                loading={busy}
+                htmlType="submit"
+                disabled={!files.length || busy}
+              >
+                {busy ? uploadingText(uploading, files.length) : "开始构建"}
+              </Button>
+            </div>
+            {error && <Alert type="error" showIcon message={<>{error}</>} />}
+          </form>
+        </Card>
+      )}
+
+      <Card
+        title="构建记录"
+        extra={
+          hideUpload ? (
+            <Space>
+              <Button href={skillUrl} icon={<DownloadOutlined />}>
+                下载开发 Skill
+              </Button>
+              {me?.menus.includes("settings") && (
+                <Button onClick={onSettings} icon={<SettingOutlined />}>
+                  构建设置
+                </Button>
+              )}
+            </Space>
+          ) : undefined
         }
       >
-        <form className="stack" onSubmit={upload}>
-          <Typography.Text type="secondary">
-            服务器会按仓库里的 compose.yaml 和 Dockerfile 构建出软件包。模块的
-            id、名称和版本都以源码包里的 module.yaml 为准。
-          </Typography.Text>
-          <FileDrop
-            files={files}
-            errors={fileErrors}
-            uploading={uploading}
-            canInstall={Boolean(me?.admin)}
-            onAdd={add}
-            onRemove={removeFile}
-            onToggleInstall={toggleInstall}
-            onChangeScope={changeScope}
-            onError={setError}
-          />
-          <div className="actions">
-            <Button
-              type="primary"
-              loading={busy}
-              htmlType="submit"
-              disabled={!files.length || busy}
-            >
-              {busy ? uploadingText(uploading, files.length) : "开始构建"}
-            </Button>
-          </div>
-          {error && <Alert type="error" showIcon message={<>{error}</>} />}
-        </form>
-      </Card>
-
-      <Card title="构建记录">
         <section className="stack">
+          {hideUpload && error && <Alert type="error" showIcon message={<>{error}</>} />}
           <div className="section-head">
             {rules && (
               <Typography.Text type="secondary">

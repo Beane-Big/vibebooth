@@ -21,13 +21,14 @@ function statsApp(tab: string) {
 // iPadOS 的 Safari 默认报 Mac 的 User-Agent，服务器靠这个区分平板和电脑。
 const touch = () => navigator.maxTouchPoints > 1;
 
-export function useActivityBeat(activeTab: string) {
+export function useActivityBeat(activeTab: string, enabled = true) {
   const lastInput = useRef(Date.now());
   const active = useRef(activeTab);
   active.current = activeTab;
 
   // 记下最近一次操作的时间。模块的内嵌页每次加载都是新的窗口，要在加载后重新监听；拿不到内嵌页的窗口（以后换成独立域名）时只看门户自己。
   useEffect(() => {
+    if (!enabled) return;
     const touched = () => (lastInput.current = Date.now());
     const watch = (win: Window) => activityEvents.forEach((e) => win.addEventListener(e, touched, { passive: true, capture: true }));
     watch(window);
@@ -53,15 +54,17 @@ export function useActivityBeat(activeTab: string) {
       observer.disconnect();
       activityEvents.forEach((e) => window.removeEventListener(e, touched, { capture: true }));
     };
-  }, []);
+  }, [enabled]);
 
   // 切到一个标签：算一次打开，也算有人操作。
   useEffect(() => {
+    if (!enabled) return;
     lastInput.current = Date.now();
     beat(activeTab, true);
-  }, [activeTab]);
+  }, [activeTab, enabled]);
 
   useEffect(() => {
+    if (!enabled) return;
     const timer = setInterval(() => {
       if (Date.now() - lastInput.current < idleAfter) beat(active.current, false);
     }, beatInterval);
@@ -76,7 +79,7 @@ export function useActivityBeat(activeTab: string) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, []);
+  }, [enabled]);
 }
 
 function beat(tab: string, open: boolean) {

@@ -40,6 +40,7 @@ export type Me = User & {
   platform: boolean;
   photo: string;
   stats: boolean;
+  statsAvailable?: boolean;
   onboarding?: OnboardingState;
 };
 
@@ -219,6 +220,12 @@ export type NotificationChannel = {
   createdAt: string;
 };
 
+export type NotificationAppPref = {
+  appId: string;
+  name: string;
+  enabled: boolean;
+};
+
 export type BackupSettings = {
   enabled: boolean;
   frequency: "daily" | "weekly";
@@ -391,6 +398,9 @@ export const api = {
     request<void>(`/api/platform/notification-channels/${id}`, { method: "DELETE" }),
   testNotificationChannel: (id: number) =>
     request<{ ok: boolean }>(`/api/platform/notification-channels/${id}/test`, { method: "POST" }),
+  notificationPrefs: () => request<NotificationAppPref[]>("/api/platform/notification-prefs"),
+  setNotificationPref: (appId: string, enabled: boolean) =>
+    put(`/api/platform/notification-prefs/${encodeURIComponent(appId)}`, { enabled }),
   me: () => request<Me>("/api/platform/me"),
   // 换自己的头像（改账号关联的成员的照片），photo 为空表示去掉照片。
   setMyPhoto: (photo: string) =>

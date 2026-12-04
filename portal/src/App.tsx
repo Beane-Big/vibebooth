@@ -253,7 +253,7 @@ function Portal({ user, onMeChanged, onLogout }: { user: Me; onMeChanged: () => 
   const onboarding = useOnboarding(user.id, user.onboarding);
   const builtins = builtinAppsFor(user);
   const findBuiltin = (path: string) => builtins.find((app) => app.url === (builtinAliases[path] ?? path));
-  useActivityBeat(tabs.active);
+  useActivityBeat(tabs.active, user.statsAvailable !== false);
 
   useEffect(() => {
     const builtin = findBuiltin(location.pathname);
@@ -443,7 +443,7 @@ function Portal({ user, onMeChanged, onLogout }: { user: Me; onMeChanged: () => 
               )}
               {t.url === "/settings" && <Settings me={user} entryPath={entryPath} />}
               {t.url === "/themes" && <Themes me={user} themes={theme.themes} entryPath={entryPath} />}
-              {t.url === "/stats" && <Stats onChanged={onMeChanged} />}
+              {t.url === "/stats" && user.statsAvailable !== false && <Stats onChanged={onMeChanged} />}
             </div>
           ))}
         <AppFrames state={tabs} onEmbeddedPortal={onEmbeddedPortal} />

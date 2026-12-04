@@ -38,6 +38,7 @@ import {
 } from "@ant-design/icons";
 import {
   api,
+  APPS_CHANGED_EVENT,
   isAdmin,
   notifyAppsChanged,
   type BackupRecord,
@@ -46,8 +47,21 @@ import {
   type ChannelKind,
   type ChannelScope,
   type Me,
+  type NotificationAppPref,
   type NotificationChannel,
 } from "../api";
+import {
+  getBrowserNotifyPermission,
+  isBrowserNotifySupported,
+  isSecureNotifyContext,
+  loadBrowserNotifySettings,
+  requestBrowserNotifyPermission,
+  saveBrowserNotifySettings,
+  showBrowserNotification,
+  subscribeBrowserNotifySettings,
+  type BrowserNotifyMode,
+  type BrowserNotifySettings,
+} from "../browserNotify";
 import { setSiteInfo, useSiteInfo } from "../site";
 
 const channelKindLabel: Record<ChannelKind, string> = {
@@ -96,12 +110,15 @@ export default function Settings({ me, entryPath }: { me: Me; entryPath?: string
   const admin = isAdmin(me);
   const screens = Grid.useBreakpoint();
   const [activeKey, setActiveKey] = useState(() => {
+    if (entryPath === "/settings/notifications") return "notifications";
     if (admin && entryPath === "/settings/backup") return "backup";
     return admin ? "site" : "notifications";
   });
 
   useEffect(() => {
-    if (admin && entryPath === "/settings/backup") {
+    if (entryPath === "/settings/notifications") {
+      setActiveKey("notifications");
+    } else if (admin && entryPath === "/settings/backup") {
       setActiveKey("backup");
     }
   }, [admin, entryPath]);
@@ -126,7 +143,7 @@ export default function Settings({ me, entryPath }: { me: Me; entryPath?: string
       label: (
         <Space size={6}>
           <BellOutlined />
-          <span>消息推送</span>
+          <span>消息通知</span>
         </Space>
       ),
       children: <NotificationSettings admin={admin} />,
@@ -346,13 +363,21 @@ function NotificationSettings({ admin }: { admin: boolean }) {
   const { message } = AntApp.useApp();
   const [channels, setChannels] = useState<NotificationChannel[]>([]);
   const [loading, setLoading] = useState(true);
+  const [appPrefs, setAppPrefs] = useState<NotificationAppPref[]>([]);
+  const [prefsLoading, setPrefsLoading] = useState(true);
+  const [savingAppId, setSavingAppId] = useState<string | null>(null);
+  const [browserCfg, setBrowserCfg] = useState<BrowserNotifySettings>(() => loadBrowserNotifySettings());
+  const [browserPerm, setBrowserPerm] = useState<NotificationPermission | "unsupported">(() => getBrowserNotifyPermission());
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<number | null>(null);
   const [form] = Form.useForm();
   const watchedKind = (Form.useWatch("kind", form) as ChannelKind | undefined) ?? "bark";
 
-  function load() {
+  const browserSupported = isBrowserNotifySupported();
+  const secureContext = isSecureNotifyContext();
+
+  function loadChannels() {
     setLoading(true);
     api
       .notificationChannels()
@@ -361,7 +386,86 @@ function NotificationSettings({ admin }: { admin: boolean }) {
       .finally(() => setLoading(false));
   }
 
-  useEffect(load, []);
+  function loadPrefs() {
+    setPrefsLoading(true);
+    api
+      .notificationPrefs()
+      .then(setAppPrefs)
+      .catch((err) => message.error(err instanceof Error ? err.message : "加载应用通知设置失败"))
+      .finally(() => setPrefsLoading(false));
+  }
+
+  useEffect(() => {
+    loadChannels();
+    loadPrefs();
+    const onAppsChanged = () => loadPrefs();
+    window.addEventListener(APPS_CHANGED_EVENT, onAppsChanged);
+    const unsubBrowser = subscribeBrowserNotifySettings((next) => {
+      setBrowserCfg(next);
+      setBrowserPerm(getBrowserNotifyPermission());
+    });
+    return () => {
+      window.removeEventListener(APPS_CHANGED_EVENT, onAppsChanged);
+      unsubBrowser();
+    };
+  }, []);
+
+  async function toggleBrowserNotify(checked: boolean) {
+    if (!checked) {
+      const next: BrowserNotifySettings = { ...browserCfg, enabled: false };
+      saveBrowserNotifySettings(next);
+      setBrowserCfg(next);
+      return;
+    }
+    if (!browserSupported) {
+      message.warning("当前浏览器不支持系统通知");
+      return;
+    }
+    if (!secureContext) {
+      message.warning("仅支持在 HTTPS 或 localhost 下开启浏览器通知");
+      return;
+    }
+    const perm = await requestBrowserNotifyPermission();
+    setBrowserPerm(perm);
+    if (perm !== "granted") {
+      message.warning(perm === "denied" ? "浏览器已拦截通知权限，请在浏览器站点设置中允许" : "未获得浏览器通知权限");
+      return;
+    }
+    const next: BrowserNotifySettings = { ...browserCfg, enabled: true };
+    saveBrowserNotifySettings(next);
+    setBrowserCfg(next);
+    message.success("已开启浏览器通知");
+  }
+
+  function changeBrowserMode(mode: BrowserNotifyMode) {
+    const next: BrowserNotifySettings = { ...browserCfg, mode };
+    saveBrowserNotifySettings(next);
+    setBrowserCfg(next);
+  }
+
+  function testBrowserNotify() {
+    const n = showBrowserNotification({
+      title: "测试通知",
+      body: "浏览器系统通知已生效",
+      tag: `vb-test-${Date.now()}`,
+    });
+    if (!n) {
+      message.warning("无法发送系统通知，请检查浏览器通知权限");
+    }
+  }
+
+  async function toggleAppPref(item: NotificationAppPref, enabled: boolean) {
+    setSavingAppId(item.appId);
+    setAppPrefs((prev) => prev.map((x) => (x.appId === item.appId ? { ...x, enabled } : x)));
+    try {
+      await api.setNotificationPref(item.appId, enabled);
+    } catch (err) {
+      setAppPrefs((prev) => prev.map((x) => (x.appId === item.appId ? { ...x, enabled: !enabled } : x)));
+      message.error(err instanceof Error ? err.message : "保存失败");
+    } finally {
+      setSavingAppId(null);
+    }
+  }
 
   async function addChannel(values: { scope?: ChannelScope; kind: ChannelKind; name: string; targetUrl: string }) {
     setSaving(true);
@@ -376,7 +480,7 @@ function NotificationSettings({ admin }: { admin: boolean }) {
       setModalOpen(false);
       form.resetFields();
       message.success("已添加");
-      load();
+      loadChannels();
     } catch (err) {
       message.error(err instanceof Error ? err.message : "添加失败");
     } finally {
@@ -415,8 +519,77 @@ function NotificationSettings({ admin }: { admin: boolean }) {
     }
   }
 
+  const browserNotifyEnabled = browserCfg.enabled && browserPerm === "granted";
+
   return (
     <Flex vertical gap={16} style={{ maxWidth: 720 }}>
+      <Card
+        title="浏览器通知"
+        extra={
+          <Space>
+            {browserNotifyEnabled && (
+              <Button size="small" icon={<SendOutlined />} onClick={testBrowserNotify}>
+                测试
+              </Button>
+            )}
+            <Switch
+              checked={browserNotifyEnabled}
+              disabled={!browserSupported || !secureContext || browserPerm === "denied"}
+              onChange={toggleBrowserNotify}
+            />
+          </Space>
+        }
+      >
+        <Flex vertical gap={12}>
+          {!browserSupported && <Alert type="warning" showIcon message="当前浏览器不支持系统通知" />}
+          {browserSupported && !secureContext && (
+            <Alert type="warning" showIcon message="仅支持在 HTTPS 或 localhost 下开启浏览器通知" />
+          )}
+          {browserSupported && secureContext && browserPerm === "denied" && (
+            <Alert type="error" showIcon message="浏览器已拦截通知权限，请在地址栏站点设置中允许后刷新页面" />
+          )}
+          <Flex align="center" justify="space-between" gap={12} wrap>
+            <Typography.Text>弹出时机</Typography.Text>
+            <Select
+              value={browserCfg.mode}
+              style={{ width: 180 }}
+              disabled={!browserNotifyEnabled}
+              onChange={changeBrowserMode}
+              options={[
+                { value: "background", label: "仅在后台时通知" },
+                { value: "always", label: "始终通知" },
+              ]}
+            />
+          </Flex>
+        </Flex>
+      </Card>
+
+      <Card title="应用通知接收">
+        <List
+          loading={prefsLoading}
+          dataSource={appPrefs}
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可配置的应用" /> }}
+          renderItem={(item) => (
+            <List.Item
+              actions={[
+                <Switch
+                  key="toggle"
+                  size="small"
+                  checked={item.enabled}
+                  loading={savingAppId === item.appId}
+                  onChange={(v) => toggleAppPref(item, v)}
+                />,
+              ]}
+            >
+              <List.Item.Meta
+                title={item.name}
+                description={item.appId !== "platform" ? item.appId : undefined}
+              />
+            </List.Item>
+          )}
+        />
+      </Card>
+
       <Card
         title={
           <TitleWithHelp
