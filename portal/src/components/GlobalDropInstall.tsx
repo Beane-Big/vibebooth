@@ -7,7 +7,6 @@ import {
   appScopeOptions,
   defaultAppScope,
   hasPerm,
-  isAdmin,
   maxPackageMB,
   type App as AppInfo,
   type AppAccess,
@@ -62,7 +61,7 @@ export default function GlobalDropInstall({
   const { message } = AntApp.useApp();
   const ctx = useInstallContext();
   const canInstall = hasPerm(user, "modules");
-  const admin = isAdmin(user);
+  const admin = canInstall;
 
   const [dragging, setDragging] = useState(false);
   const [inspecting, setInspecting] = useState(false);

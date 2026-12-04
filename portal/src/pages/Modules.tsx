@@ -94,10 +94,12 @@ function actionButtonText(queue: QueueItem[], running: boolean): string {
 
 // 应用管理：统一上传源码包（在线构建并安装）或软件包（直接安装），管理已安装应用，并查看构建记录。
 export default function Modules({
+  section = "all",
   canManageAccess,
   canBuild = false,
   onBuildSettings,
 }: {
+  section?: "all" | "installed" | "build-install";
   canManageAccess: boolean;
   canBuild?: boolean;
   onBuildSettings?: () => void;
@@ -455,135 +457,142 @@ export default function Modules({
   const inspecting = queue.some((it) => it.status === "inspecting");
   const finished = queue.filter((it) => it.status === "done").length;
 
+  const showBuildInstall = section !== "installed";
+  const showInstalled = section !== "build-install";
+
   return (
     <Flex vertical gap={16}>
-      <Card title={canBuild ? "安装或构建应用" : "安装或升级应用"}>
-        <Flex vertical gap={16}>
-          <PackagesDragger
-            onAdd={add}
-            text={canBuild ? "点击或将源码包 / 软件包拖到这里，自动识别类型" : "点击或把软件包拖到这里，可以多选"}
-          />
-          {queue.length > 0 && (
-            <List
-              size="small"
-              bordered
-              dataSource={queue}
-              renderItem={(it) => (
-                <List.Item>
-                  <QueueRow
-                    item={it}
-                    canManageAccess={canManageAccess}
-                    canBuild={canBuild}
-                    uninstalling={uninstalling}
-                    onScopeChange={(scope) => patch(it.key, { scope, scopeTouched: true })}
-                    onToggleInstallAfter={(installAfter) => patch(it.key, { installAfter })}
-                    onRetry={() => requeue(it)}
-                    onConfirm={() => requeue(it, true)}
-                    onRemove={() => setQueue((q) => q.filter((x) => x.key !== it.key))}
-                  />
-                </List.Item>
-              )}
+      {showBuildInstall && (
+        <Card title={canBuild ? "上传源码包或软件包" : "安装或升级应用"}>
+          <Flex vertical gap={16}>
+            <PackagesDragger
+              onAdd={add}
+              text={canBuild ? "点击或将源码包 / 软件包拖到这里，自动识别类型" : "点击或把软件包拖到这里，可以多选"}
             />
-          )}
-          {queue.length > 0 && (
-            <Space wrap>
-              <Button
-                type="primary"
-                onClick={() => setRunning(true)}
-                disabled={running || waiting === 0 || inspecting || uninstalling}
-                loading={running || inspecting}
-              >
-                {actionButtonText(queue, running)}
-              </Button>
-              <Button onClick={() => setQueue((q) => q.filter((it) => it.status !== "done"))} disabled={finished === 0}>
-                清除已完成
-              </Button>
-            </Space>
-          )}
-          {running && (
-            <Typography.Text type="secondary">
-              上传完成前请勿关闭页面；已开始构建或安装的任务在关闭页面后仍会在后台继续。
-            </Typography.Text>
-          )}
-        </Flex>
-      </Card>
-
-      {result && <ResultAlert result={result} />}
-
-      <Card title="已安装的应用">
-        {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
-        <List
-          loading={modules === null && !error}
-          dataSource={modules ?? []}
-          locale={{ emptyText: "还没有安装任何应用。" }}
-          renderItem={(m) => (
-            <List.Item>
-              <Flex justify="space-between" align="center" gap={12} wrap style={{ width: "100%" }}>
-                <Flex vertical gap={4} style={{ minWidth: 200, flex: 1 }}>
-                  <Space size={8} wrap>
-                    <Typography.Text strong>{m.name}</Typography.Text>
-                    <Tag>{m.version}</Tag>
-                    {!m.healthy && <Tag color="error">不可用</Tag>}
-                  </Space>
-                  <Typography.Text type="secondary">
-                    {m.id}
-                    {m.requires.length > 0 && ` · 依赖 ${m.requires.join("、")}`}
-                    {m.optional.length > 0 && ` · 可选依赖 ${m.optional.join("、")}`}
-                    {m.privileges.length > 0 && ` · 特权 ${m.privileges.join("、")}`}
-                    {m.requiredBy.length > 0 && ` · 被 ${m.requiredBy.join("、")} 依赖`}
-                  </Typography.Text>
-                </Flex>
-                {openModes[m.id] && (
-                  <Select
-                    aria-label={`${m.name}打开方式`}
-                    value={openModes[m.id]}
-                    style={{ minWidth: 132 }}
-                    disabled={busy || savingOpenMode !== null}
-                    loading={savingOpenMode === m.id}
-                    onChange={(mode) => changeOpenMode(m.id, mode)}
-                    options={appOpenModeOptions}
-                  />
+            {queue.length > 0 && (
+              <List
+                size="small"
+                bordered
+                dataSource={queue}
+                renderItem={(it) => (
+                  <List.Item>
+                    <QueueRow
+                      item={it}
+                      canManageAccess={canManageAccess}
+                      canBuild={canBuild}
+                      uninstalling={uninstalling}
+                      onScopeChange={(scope) => patch(it.key, { scope, scopeTouched: true })}
+                      onToggleInstallAfter={(installAfter) => patch(it.key, { installAfter })}
+                      onRetry={() => requeue(it)}
+                      onConfirm={() => requeue(it, true)}
+                      onRemove={() => setQueue((q) => q.filter((x) => x.key !== it.key))}
+                    />
+                  </List.Item>
                 )}
-                {access[m.id] && (
-                  <Select
-                    aria-label={`${m.name}访问范围`}
-                    value={access[m.id].scope}
-                    style={{ minWidth: 124 }}
-                    disabled={busy || savingAccess !== null}
-                    loading={savingAccess === m.id}
-                    onChange={(scope) => changeAccess(m.id, { version: access[m.id].version, scope })}
-                    options={appScopeOptions}
-                  />
-                )}
-                {removing === m.id ? (
-                  <Space wrap>
-                    <Checkbox checked={purge} onChange={(e) => setPurge(e.target.checked)}>
-                      同时删除数据（无法恢复）
-                    </Checkbox>
-                    <Button danger type="primary" onClick={() => uninstall(m)} disabled={busy}>
-                      确认卸载
+              />
+            )}
+            {queue.length > 0 && (
+              <Space wrap>
+                <Button
+                  type="primary"
+                  onClick={() => setRunning(true)}
+                  disabled={running || waiting === 0 || inspecting || uninstalling}
+                  loading={running || inspecting}
+                >
+                  {actionButtonText(queue, running)}
+                </Button>
+                <Button onClick={() => setQueue((q) => q.filter((it) => it.status !== "done"))} disabled={finished === 0}>
+                  清除已完成
+                </Button>
+              </Space>
+            )}
+            {running && (
+              <Typography.Text type="secondary">
+                上传完成前请勿关闭页面；已开始构建或安装的任务在关闭页面后仍会在后台继续。
+              </Typography.Text>
+            )}
+          </Flex>
+        </Card>
+      )}
+
+      {showInstalled && result && <ResultAlert result={result} />}
+
+      {showInstalled && (
+        <Card title="已安装的应用">
+          {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
+          <List
+            loading={modules === null && !error}
+            dataSource={modules ?? []}
+            locale={{ emptyText: "还没有安装任何应用。" }}
+            renderItem={(m) => (
+              <List.Item>
+                <Flex justify="space-between" align="center" gap={12} wrap style={{ width: "100%" }}>
+                  <Flex vertical gap={4} style={{ minWidth: 200, flex: 1 }}>
+                    <Space size={8} wrap>
+                      <Typography.Text strong>{m.name}</Typography.Text>
+                      <Tag>{m.version}</Tag>
+                      {!m.healthy && <Tag color="error">不可用</Tag>}
+                    </Space>
+                    <Typography.Text type="secondary">
+                      {m.id}
+                      {m.requires.length > 0 && ` · 依赖 ${m.requires.join("、")}`}
+                      {m.optional.length > 0 && ` · 可选依赖 ${m.optional.join("、")}`}
+                      {m.privileges.length > 0 && ` · 特权 ${m.privileges.join("、")}`}
+                      {m.requiredBy.length > 0 && ` · 被 ${m.requiredBy.join("、")} 依赖`}
+                    </Typography.Text>
+                  </Flex>
+                  {openModes[m.id] && (
+                    <Select
+                      aria-label={`${m.name}打开方式`}
+                      value={openModes[m.id]}
+                      style={{ minWidth: 132 }}
+                      disabled={busy || savingOpenMode !== null}
+                      loading={savingOpenMode === m.id}
+                      onChange={(mode) => changeOpenMode(m.id, mode)}
+                      options={appOpenModeOptions}
+                    />
+                  )}
+                  {access[m.id] && (
+                    <Select
+                      aria-label={`${m.name}访问范围`}
+                      value={access[m.id].scope}
+                      style={{ minWidth: 124 }}
+                      disabled={busy || savingAccess !== null}
+                      loading={savingAccess === m.id}
+                      onChange={(scope) => changeAccess(m.id, { version: access[m.id].version, scope })}
+                      options={appScopeOptions}
+                    />
+                  )}
+                  {removing === m.id ? (
+                    <Space wrap>
+                      <Checkbox checked={purge} onChange={(e) => setPurge(e.target.checked)}>
+                        同时删除数据（无法恢复）
+                      </Checkbox>
+                      <Button danger type="primary" onClick={() => uninstall(m)} disabled={busy}>
+                        确认卸载
+                      </Button>
+                      <Button onClick={() => setRemoving(null)}>取消</Button>
+                    </Space>
+                  ) : (
+                    <Button
+                      disabled={busy || m.requiredBy.length > 0}
+                      title={m.requiredBy.length > 0 ? `请先卸载 ${m.requiredBy.join("、")}` : undefined}
+                      onClick={() => {
+                        setPurge(false);
+                        setRemoving(m.id);
+                      }}
+                    >
+                      卸载
                     </Button>
-                    <Button onClick={() => setRemoving(null)}>取消</Button>
-                  </Space>
-                ) : (
-                  <Button
-                    disabled={busy || m.requiredBy.length > 0}
-                    title={m.requiredBy.length > 0 ? `请先卸载 ${m.requiredBy.join("、")}` : undefined}
-                    onClick={() => {
-                      setPurge(false);
-                      setRemoving(m.id);
-                    }}
-                  >
-                    卸载
-                  </Button>
-                )}
-              </Flex>
-            </List.Item>
-          )}
-        />
-      </Card>
+                  )}
+                </Flex>
+              </List.Item>
+            )}
+          />
+        </Card>
+      )}
 
-      {canBuild && onBuildSettings && <BuilderHome hideUpload onSettings={onBuildSettings} />}
+      {showBuildInstall && canBuild && onBuildSettings && <BuilderHome hideUpload onSettings={onBuildSettings} />}
     </Flex>
   );
 }

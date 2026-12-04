@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Tabs } from "antd";
-import { isAdmin, type Me } from "../api";
+import type { Me } from "../api";
 import Modules from "./Modules";
 import AppDevGuide from "./builder/AppDevGuide";
 import BuilderSettings from "./builder/Settings";
@@ -8,10 +8,9 @@ import "./builder/styles.css";
 
 const seenKey = (userId: number) => `vb:app-mgmt-seen:${userId}`;
 
-function initialTab(admin: boolean, entryPath: string, userId: number, hasModules: boolean): string {
-  if (!admin) return "modules";
+function initialTab(entryPath: string, userId: number, hasModules: boolean): string {
   if (entryPath === "/applications/dev") return "dev";
-  if (entryPath.startsWith("/applications/build")) return "modules";
+  if (entryPath.startsWith("/applications/build")) return "build";
   try {
     const seen = localStorage.getItem(seenKey(userId)) === "1";
     if (!seen && !hasModules) {
@@ -23,7 +22,7 @@ function initialTab(admin: boolean, entryPath: string, userId: number, hasModule
   return "modules";
 }
 
-// 应用管理（整合软件包安装、源码包构建与已安装应用管理）与应用开发指引共用入口。
+// 整个应用管理统一由平台「应用管理」权限（modules）控制：默认仅管理员拥有，管理员可按需授权给其他用户。
 export default function AppManagement({
   me,
   entryPath,
@@ -33,19 +32,17 @@ export default function AppManagement({
   entryPath: string;
   hasModules?: boolean;
 }) {
-  const admin = isAdmin(me);
-  const [activeKey, setActiveKey] = useState(() => initialTab(admin, entryPath, me.id, hasModules));
+  const [activeKey, setActiveKey] = useState(() => initialTab(entryPath, me.id, hasModules));
   const [buildSettings, setBuildSettings] = useState(entryPath === "/applications/build/settings");
 
   useEffect(() => {
-    if (!admin) return;
     if (entryPath === "/applications/dev") {
       setActiveKey("dev");
     } else if (entryPath.startsWith("/applications/build")) {
-      setActiveKey("modules");
+      setActiveKey("build");
       setBuildSettings(entryPath === "/applications/build/settings");
     }
-  }, [admin, entryPath]);
+  }, [entryPath]);
 
   return (
     <Tabs
@@ -55,33 +52,34 @@ export default function AppManagement({
         {
           key: "modules",
           label: "应用管理",
-          children:
-            admin && buildSettings ? (
-              <BuilderSettings onBack={() => setBuildSettings(false)} />
-            ) : (
-              <Modules
-                canManageAccess={admin}
-                canBuild={admin}
-                onBuildSettings={() => setBuildSettings(true)}
-              />
-            ),
+          children: <Modules section="installed" canManageAccess />,
         },
-        ...(admin
-          ? [
-              {
-                key: "dev",
-                label: "应用开发",
-                children: (
-                  <AppDevGuide
-                    onGoBuild={() => {
-                      setBuildSettings(false);
-                      setActiveKey("modules");
-                    }}
-                  />
-                ),
-              },
-            ]
-          : []),
+        {
+          key: "build",
+          label: "构建和安装",
+          children: buildSettings ? (
+            <BuilderSettings onBack={() => setBuildSettings(false)} />
+          ) : (
+            <Modules
+              section="build-install"
+              canManageAccess
+              canBuild
+              onBuildSettings={() => setBuildSettings(true)}
+            />
+          ),
+        },
+        {
+          key: "dev",
+          label: "应用开发",
+          children: (
+            <AppDevGuide
+              onGoBuild={() => {
+                setBuildSettings(false);
+                setActiveKey("build");
+              }}
+            />
+          ),
+        },
       ]}
     />
   );

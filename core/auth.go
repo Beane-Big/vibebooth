@@ -362,8 +362,8 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// handleVerifyAdmin 校验平台管理请求。安装器允许应用管理权限，构建服务仅允许管理员。
-// 按目标服务签发独立 audience 的令牌，接收服务再验签和检查角色。
+// handleVerifyAdmin 校验平台管理请求（安装器与构建服务统一由应用管理权限 modules 控制，默认仅管理员拥有，管理员可按需授权给其他用户）。
+// 按目标服务签发独立 audience 的令牌，接收服务再验签和检查权限。
 func isBuilderRequest(r *http.Request) bool {
 	path := r.Header.Get("X-Forwarded-Uri")
 	return strings.HasPrefix(path, "/api/platform/builder/") || strings.HasPrefix(path, "/apps/builder/")
@@ -406,10 +406,6 @@ func (s *Server) handleVerifyAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 	audience := "installer"
 	if isBuilderRequest(r) {
-		if !user.IsAdmin() {
-			writeError(w, http.StatusForbidden, "只有管理员能使用构建功能")
-			return
-		}
 		audience = "platform-builder"
 	}
 	token, err := s.issueToken(user, audience, nil, []string{permModules})

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, App as AntApp, Button, Card, Flex, Result, Spin } from "antd";
 import { useActivityBeat } from "./activity";
-import { api, ApiError, APPS_CHANGED_EVENT, hasPerm, isAdmin, type App as AppInfo, type Me } from "./api";
+import { api, ApiError, APPS_CHANGED_EVENT, hasPerm, type App as AppInfo, type Me } from "./api";
 import { builtinAliases, builtinAppsFor, isBuiltinURL } from "./builtin";
 import { AppFrames, AppTabBar, clearAppTabs, PORTAL_TAB, reloadFrame, useAppTabs, type AppTab } from "./components/AppTabs";
 import Beian from "./components/Beian";
@@ -386,7 +386,7 @@ function Portal({ user, onMeChanged, onLogout }: { user: Me; onMeChanged: () => 
   const openBuildTab = () => openLink("/applications/build");
 
   return (
-    <InstallProvider canManageAccess={isAdmin(user)} onOpenBuild={openBuildTab}>
+    <InstallProvider canManageAccess={hasPerm(user, "modules")} onOpenBuild={openBuildTab}>
       <Layout
         user={user}
         tabs={<AppTabBar state={tabs} onRefresh={refresh} />}

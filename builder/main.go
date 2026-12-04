@@ -88,7 +88,7 @@ func main() {
 func adminOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !isAdmin(r) {
-			writeError(w, http.StatusForbidden, "只有管理员能使用构建功能")
+			writeError(w, http.StatusForbidden, "没有应用管理权限")
 			return
 		}
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -470,7 +470,7 @@ func requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 
 func isAdmin(r *http.Request) bool {
 	user := auth.UserFrom(r.Context())
-	return user != nil && slices.Contains(user.Roles, "admin")
+	return user != nil && (slices.Contains(user.Roles, "admin") || user.Has("modules"))
 }
 
 func env(key, fallback string) string {

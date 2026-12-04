@@ -11,6 +11,7 @@ import {
   Input,
   InputNumber,
   List,
+  Menu,
   Modal,
   Popconfirm,
   Select,
@@ -57,7 +58,6 @@ import {
   loadBrowserNotifySettings,
   requestBrowserNotifyPermission,
   saveBrowserNotifySettings,
-  showBrowserNotification,
   subscribeBrowserNotifySettings,
   type BrowserNotifyMode,
   type BrowserNotifySettings,
@@ -112,7 +112,7 @@ export default function Settings({ me, entryPath }: { me: Me; entryPath?: string
   const [activeKey, setActiveKey] = useState(() => {
     if (entryPath === "/settings/notifications") return "notifications";
     if (admin && entryPath === "/settings/backup") return "backup";
-    return admin ? "site" : "notifications";
+    return "notifications";
   });
 
   useEffect(() => {
@@ -123,7 +123,52 @@ export default function Settings({ me, entryPath }: { me: Me; entryPath?: string
     }
   }, [admin, entryPath]);
 
-  const items = [
+  const menuItems = [
+    {
+      type: "group" as const,
+      key: "personal-group",
+      label: "个人设置",
+      children: [
+        {
+          key: "notifications",
+          icon: <BellOutlined />,
+          label: "消息通知",
+        },
+      ],
+    },
+    ...(admin
+      ? [
+          {
+            type: "group" as const,
+            key: "platform-group",
+            label: "平台设置",
+            children: [
+              {
+                key: "site",
+                icon: <SettingOutlined />,
+                label: "站点",
+              },
+              {
+                key: "backup",
+                icon: <CloudSyncOutlined />,
+                label: "数据备份",
+              },
+            ],
+          },
+        ]
+      : []),
+  ];
+
+  const tabItems = [
+    {
+      key: "notifications",
+      label: (
+        <Space size={6}>
+          <BellOutlined />
+          <span>消息通知</span>
+        </Space>
+      ),
+    },
     ...(admin
       ? [
           {
@@ -134,22 +179,7 @@ export default function Settings({ me, entryPath }: { me: Me; entryPath?: string
                 <span>站点</span>
               </Space>
             ),
-            children: <SiteSettings />,
           },
-        ]
-      : []),
-    {
-      key: "notifications",
-      label: (
-        <Space size={6}>
-          <BellOutlined />
-          <span>消息通知</span>
-        </Space>
-      ),
-      children: <NotificationSettings admin={admin} />,
-    },
-    ...(admin
-      ? [
           {
             key: "backup",
             label: (
@@ -158,19 +188,40 @@ export default function Settings({ me, entryPath }: { me: Me; entryPath?: string
                 <span>数据备份</span>
               </Space>
             ),
-            children: <BackupSettingsPanel />,
           },
         ]
       : []),
   ];
 
+  const content =
+    activeKey === "site" && admin ? (
+      <SiteSettings />
+    ) : activeKey === "backup" && admin ? (
+      <BackupSettingsPanel />
+    ) : (
+      <NotificationSettings admin={admin} />
+    );
+
+  if (!screens.md) {
+    return (
+      <Flex vertical gap={16}>
+        <Tabs activeKey={activeKey} onChange={setActiveKey} items={tabItems} />
+        {content}
+      </Flex>
+    );
+  }
+
   return (
-    <Tabs
-      tabPosition={screens.md ? "left" : "top"}
-      activeKey={activeKey}
-      onChange={setActiveKey}
-      items={items}
-    />
+    <Flex align="flex-start" gap={24}>
+      <Menu
+        mode="inline"
+        selectedKeys={[activeKey]}
+        onClick={({ key }) => setActiveKey(key)}
+        items={menuItems}
+        style={{ width: 184, flexShrink: 0, background: "transparent", borderInlineEnd: "1px solid var(--border, rgba(0,0,0,0.06))" }}
+      />
+      <div style={{ flex: 1, minWidth: 0 }}>{content}</div>
+    </Flex>
   );
 }
 
@@ -443,17 +494,6 @@ function NotificationSettings({ admin }: { admin: boolean }) {
     setBrowserCfg(next);
   }
 
-  function testBrowserNotify() {
-    const n = showBrowserNotification({
-      title: "测试通知",
-      body: "浏览器系统通知已生效",
-      tag: `vb-test-${Date.now()}`,
-    });
-    if (!n) {
-      message.warning("无法发送系统通知，请检查浏览器通知权限");
-    }
-  }
-
   async function toggleAppPref(item: NotificationAppPref, enabled: boolean) {
     setSavingAppId(item.appId);
     setAppPrefs((prev) => prev.map((x) => (x.appId === item.appId ? { ...x, enabled } : x)));
@@ -526,18 +566,11 @@ function NotificationSettings({ admin }: { admin: boolean }) {
       <Card
         title="浏览器通知"
         extra={
-          <Space>
-            {browserNotifyEnabled && (
-              <Button size="small" icon={<SendOutlined />} onClick={testBrowserNotify}>
-                测试
-              </Button>
-            )}
-            <Switch
-              checked={browserNotifyEnabled}
-              disabled={!browserSupported || !secureContext || browserPerm === "denied"}
-              onChange={toggleBrowserNotify}
-            />
-          </Space>
+          <Switch
+            checked={browserNotifyEnabled}
+            disabled={!browserSupported || !secureContext || browserPerm === "denied"}
+            onChange={toggleBrowserNotify}
+          />
         }
       >
         <Flex vertical gap={12}>
