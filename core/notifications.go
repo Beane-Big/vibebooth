@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -973,8 +974,16 @@ func (s *Server) handleListNotificationPrefs(w http.ResponseWriter, r *http.Requ
 		return true
 	}
 
-	items := []notificationAppPref{
-		{AppID: "platform", Name: "平台消息", Enabled: enabledOf("platform")},
+	items := []notificationAppPref{}
+	userPerms := permsFor(me, platformModule, g)
+	if slices.Contains(userPerms, permMembers) {
+		items = append(items, notificationAppPref{AppID: "contacts", Name: "联系人", Enabled: enabledOf("contacts")})
+	}
+	if slices.Contains(userPerms, permModules) {
+		items = append(items, notificationAppPref{AppID: "builder", Name: "应用管理", Enabled: enabledOf("builder")})
+	}
+	if slices.Contains(userPerms, permPlatformSettings) {
+		items = append(items, notificationAppPref{AppID: "platform", Name: "平台设置", Enabled: enabledOf("platform")})
 	}
 	if s.registry != nil {
 		for _, m := range s.registry.List() {

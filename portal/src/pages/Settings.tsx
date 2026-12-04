@@ -566,7 +566,11 @@ function NotificationSettings({ admin }: { admin: boolean }) {
             >
               <List.Item.Meta
                 title={item.name}
-                description={item.appId !== "platform" ? item.appId : undefined}
+                description={
+                  item.appId !== "platform" && item.appId !== "contacts" && item.appId !== "builder"
+                    ? item.appId
+                    : undefined
+                }
               />
             </List.Item>
           )}
