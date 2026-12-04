@@ -67,8 +67,8 @@ func TestAppAllowed(t *testing.T) {
 	if appAllowed(user, m, off) || menusFor(user, m, off) != nil || permsFor(user, m, off) != nil {
 		t.Error("关掉应用后菜单和功能权限都不应生效")
 	}
-	if appAllowed(user, platformModule, off) || permsFor(user, platformModule, off) != nil {
-		t.Error("关掉平台后平台权限都不应生效")
+	if !appAllowed(user, platformModule, off) {
+		t.Error("未停用的账号始终可以登录门户")
 	}
 	if !appAllowed(admin, m, off) || !appAllowed(admin, platformModule, off) {
 		t.Error("管理员总能用")

@@ -116,10 +116,13 @@ func publicPageDefault(m *Module, g grants) bool {
 // 有单独设置的按设置；没有的，平台默认都能用，模块按菜单的默认值和单独设置至少有一个菜单才能用（和以前一样）。
 // 管理员总能用，避免把自己锁在外面。只有后端的模块没有入口，谁都不能用，它的接口只给其他模块在内部调用。
 func appAllowed(user *User, m *Module, g grants) bool {
+	if m == platformModule {
+		return true
+	}
 	if b, ok := builtinAppByID(m.ID); ok {
 		return builtinAppAllowed(user, b, g)
 	}
-	if m != platformModule && len(m.Menus) == 0 {
+	if len(m.Menus) == 0 {
 		return false
 	}
 	if user.IsAdmin() {
@@ -128,7 +131,7 @@ func appAllowed(user *User, m *Module, g grants) bool {
 	if allowed, set := g.Apps[m.ID]; set {
 		return allowed
 	}
-	return m == platformModule || publicPageDefault(m, g) || len(grantedMenus(user, m, g)) > 0
+	return publicPageDefault(m, g) || len(grantedMenus(user, m, g)) > 0
 }
 
 // grantedPerms 按单独设置和清单里的默认角色算出功能权限，不看应用开关。管理员只自动拥有非手动开通的权限。

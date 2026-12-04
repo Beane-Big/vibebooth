@@ -623,7 +623,7 @@ function AppPermissions({ user }: { user: User }) {
       <Typography.Text type="secondary">
         {admin
           ? "管理员自动拥有常规权限，需要手动开通的功能可单独设置。"
-          : "关掉一个应用，它就对这个账号隐藏，改网址也打不开。关掉“平台”后，他打不开门户，只能直接打开自己能用的应用。"}
+          : "关掉一个应用，它就对这个账号隐藏，改网址也打不开。"}
       </Typography.Text>
       {data.modules.length > MANY_APPS && (
         <Flex gap={8} wrap>

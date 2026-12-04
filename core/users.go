@@ -270,25 +270,7 @@ func (s *Server) handleUserMenus(w http.ResponseWriter, r *http.Request, _ *User
 		return
 	}
 	modules := []moduleGrantView{}
-	// 1. 门户本身
-	platformView := moduleGrantView{
-		ID:    platformModule.ID,
-		Name:  platformModule.Name,
-		Perms: []grantView{},
-		Menus: []grantView{},
-		Access: grantView{
-			ID:      platformModule.ID,
-			Name:    platformModule.Name,
-			Allowed: appAllowed(target, platformModule, g),
-			Default: true,
-		},
-	}
-	if o, ok := g.Apps[platformModule.ID]; ok {
-		platformView.Access.Override = &o
-	}
-	modules = append(modules, platformView)
-
-	// 2. 所有内置应用（与第三方应用一致，各自独立作为应用条目管理）
+	// 1. 所有内置应用（与第三方应用一致，各自独立作为应用条目管理）
 	for _, b := range builtinAppSpecs {
 		if b.Stats && !s.cfg.EnableStats {
 			continue
@@ -311,7 +293,7 @@ func (s *Server) handleUserMenus(w http.ResponseWriter, r *http.Request, _ *User
 		modules = append(modules, v)
 	}
 
-	// 3. 所有已安装的第三方应用
+	// 2. 所有已安装的第三方应用
 	for _, m := range s.registry.List() {
 		if len(m.Menus) == 0 {
 			continue // 只有后端的模块不在门户里出现，也就没有可设置的
@@ -361,11 +343,8 @@ func grantFor(user *User, id, name, description string, roles []string, override
 	return v
 }
 
-// moduleByID 按 id 找已安装的模块，platform 是门户本身，builtin:* 是平台内置应用。
+// moduleByID 按 id 找已安装的模块或内置应用（builtin:*）。
 func (s *Server) moduleByID(id string) (*Module, bool) {
-	if id == platformModule.ID {
-		return platformModule, true
-	}
 	if b, ok := builtinAppByID(id); ok {
 		if b.Stats && !s.cfg.EnableStats {
 			return nil, false
