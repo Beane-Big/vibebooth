@@ -1,4 +1,4 @@
-import { Alert, App as AntApp, Button, Card, Checkbox, List, Select, Space, Tabs, Tag, Typography, Upload } from "antd";
+import { Alert, App as AntApp, Button, Card, Checkbox, List, Select, Space, Tag, Typography, Upload } from "antd";
 import { ClearOutlined, CopyOutlined, DownloadOutlined, InboxOutlined, SettingOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -113,7 +113,6 @@ export default function Home({
   const [installing, setInstalling] = useState<number | null>(null);
   const [pkgRecords, setPkgRecords] = useState<PackageInstallRecord[]>(loadPackageInstallRecords);
   const [expandedPkg, setExpandedPkg] = useState<string | null>(null);
-  const [taskTab, setTaskTab] = useState<"builds" | "installs">("builds");
   // 点了“安装”、等确认的记录；current 是平台上已装的同一个模块，没装过是 null。
   const [pending, setPending] = useState<{
     id: number;
@@ -195,12 +194,7 @@ export default function Home({
       setAuto(loadAuto());
       load();
     };
-    const unsubPkg = subscribePackageInstallRecords((next) => {
-      setPkgRecords(next);
-      if (next.some((r) => r.status === "installing")) {
-        setTaskTab("installs");
-      }
-    });
+    const unsubPkg = subscribePackageInstallRecords(setPkgRecords);
     window.addEventListener(BUILDS_CHANGED_EVENT, onBuildsChanged);
     window.addEventListener(APPS_CHANGED_EVENT, syncAccess);
     return () => {
@@ -533,7 +527,6 @@ export default function Home({
         enqueueAutoInstall(created.id, scope);
         setAuto(loadAuto());
       }
-      setTaskTab("builds");
       load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "重新构建失败");
@@ -542,68 +535,16 @@ export default function Home({
     }
   }
 
-  const installListContent = (
-    <List
-      dataSource={pkgRecords}
-      locale={{ emptyText: "还没有软件包安装记录。" }}
-      renderItem={(rec) => {
-        const open = expandedPkg === rec.id;
-        return (
-          <List.Item key={rec.id} className="build-row">
-            <div className="build-head">
-              <div className="build-title">
-                <span className="item-name">{rec.moduleName}</span>
-                {rec.version && <Tag>{rec.version}</Tag>}
-                <Tag
-                  className={rec.status === "installing" ? "tag-progress" : undefined}
-                  color={
-                    rec.status === "success"
-                      ? "success"
-                      : rec.status === "failed"
-                        ? "error"
-                        : "processing"
-                  }
-                >
-                  {rec.status === "success" ? "已安装" : rec.status === "failed" ? "安装失败" : "安装中"}
-                </Tag>
-              </div>
-              <Typography.Text type="secondary" className="meta">
-                {[rec.moduleId, rec.fileName, formatTime(rec.createdAt), rec.message]
-                  .filter(Boolean)
-                  .map((text, i) => (
-                    <span key={i}>{text}</span>
-                  ))}
-              </Typography.Text>
-            </div>
-            <div className="actions">
-              {rec.log && (
-                <Button onClick={() => setExpandedPkg(open ? null : rec.id)}>
-                  {open ? "收起日志" : "安装日志"}
-                </Button>
-              )}
-              {rec.status !== "installing" && (
-                <Button
-                  type="link"
-                  danger
-                  onClick={() => {
-                    if (open) setExpandedPkg(null);
-                    removePackageInstallRecord(rec.id);
-                  }}
-                >
-                  删除
-                </Button>
-              )}
-            </div>
-            {open && rec.log && (
-              <div className="detail stack">
-                <pre className="log">{rec.log}</pre>
-              </div>
-            )}
-          </List.Item>
-        );
-      }}
-    />
-  );
+  type TaskRecordItem =
+    | { kind: "build"; createdAt: string; build: Build }
+    | { kind: "install"; createdAt: string; record: PackageInstallRecord };
+
+  const taskItems: TaskRecordItem[] = [
+    ...builds.map((build): TaskRecordItem => ({ kind: "build", createdAt: build.createdAt, build })),
+    ...(hideUpload
+      ? pkgRecords.map((record): TaskRecordItem => ({ kind: "install", createdAt: record.createdAt, record }))
+      : []),
+  ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
   const buildListContent = (
     <section className="stack">
@@ -611,7 +552,7 @@ export default function Home({
       <div className="section-head">
         {rules && (
           <Typography.Text type="secondary">
-            每个应用的成功和失败记录各保留最近 {rules.maxPackages} 个，超过{" "}
+            每个应用的成功和失败构建记录各保留最近 {rules.maxPackages} 个，超过{" "}
             {rules.maxDays} 天
             {rules.maxStorageGB ? `或总计超过 ${rules.maxStorageGB} GB ` : ""}
             的自动删除，软件包和日志一起删除。
@@ -620,58 +561,119 @@ export default function Home({
       </div>
       <List
         loading={!loaded && !error}
-        dataSource={builds}
-        locale={{ emptyText: "还没有构建记录。" }}
-        renderItem={(b) => {
-              const open = expanded?.id === b.id ? expanded.panel : null;
-              const retention = rules && retentionText(b, builds, rules);
-              const seconds = elapsed(b);
-              const autoItem = auto.find((item) => item.id === b.id);
-              return (
-                <List.Item key={b.id} className="build-row">
-                  <div className="build-head">
-                    <div className="build-title">
-                      <span className="item-name">{b.moduleName}</span>
-                      <Tag>{b.version}</Tag>
-                      <Tag
-                        className={
-                          b.status === "building" ? "tag-progress" : undefined
-                        }
-                        color={
-                          b.status === "success"
-                            ? "success"
-                            : b.status === "failed"
-                              ? "error"
-                              : b.status === "queued"
-                                ? undefined
-                                : "processing"
-                        }
-                      >
-                        {statusText[b.status]}
-                      </Tag>
-                      {autoItem && (
-                        <Tag>构建后安装 · {appScopeLabel[autoItem.scope]}</Tag>
-                      )}
-                      {installing === b.id ? (
-                        <Tag className="tag-progress" color="processing">
-                          安装中
-                        </Tag>
-                      ) : (
-                        b.installStatus && (
-                          <Tag
-                            color={
-                              b.installStatus === "success"
-                                ? "success"
-                                : "error"
-                            }
-                          >
-                            {b.installStatus === "success"
-                              ? "已安装"
-                              : "安装失败"}
-                          </Tag>
-                        )
-                      )}
-                    </div>
+        dataSource={taskItems}
+        locale={{ emptyText: "还没有任务记录。" }}
+        renderItem={(item) => {
+          if (item.kind === "install") {
+            const rec = item.record;
+            const open = expandedPkg === rec.id;
+            return (
+              <List.Item key={`install:${rec.id}`} className="build-row">
+                <div className="build-head">
+                  <div className="build-title">
+                    <span className="item-name">{rec.moduleName}</span>
+                    {rec.version && <Tag>{rec.version}</Tag>}
+                    <Tag
+                      className={rec.status === "installing" ? "tag-progress" : undefined}
+                      color={
+                        rec.status === "success"
+                          ? "success"
+                          : rec.status === "failed"
+                            ? "error"
+                            : "processing"
+                      }
+                    >
+                      {rec.status === "success" ? "已安装" : rec.status === "failed" ? "安装失败" : "安装中"}
+                    </Tag>
+                  </div>
+                  <Typography.Text type="secondary" className="meta">
+                    {[rec.moduleId, rec.fileName, formatTime(rec.createdAt), rec.message]
+                      .filter(Boolean)
+                      .map((text, i) => (
+                        <span key={i}>{text}</span>
+                      ))}
+                  </Typography.Text>
+                </div>
+                <div className="actions">
+                  {rec.log && (
+                    <Button onClick={() => setExpandedPkg(open ? null : rec.id)}>
+                      {open ? "收起日志" : "安装日志"}
+                    </Button>
+                  )}
+                  {rec.status !== "installing" && (
+                    <Button
+                      type="link"
+                      danger
+                      onClick={() => {
+                        if (open) setExpandedPkg(null);
+                        removePackageInstallRecord(rec.id);
+                      }}
+                    >
+                      删除
+                    </Button>
+                  )}
+                </div>
+                {open && rec.log && (
+                  <div className="detail stack">
+                    <pre className="log">{rec.log}</pre>
+                  </div>
+                )}
+              </List.Item>
+            );
+          }
+
+          const b = item.build;
+          const open = expanded?.id === b.id ? expanded.panel : null;
+          const retention = rules && retentionText(b, builds, rules);
+          const seconds = elapsed(b);
+          const autoItem = auto.find((entry) => entry.id === b.id);
+          const buildStatusLabel =
+            b.status === "success"
+              ? "构建成功"
+              : b.status === "failed"
+                ? "构建失败"
+                : statusText[b.status];
+          return (
+            <List.Item key={`build:${b.id}`} className="build-row">
+              <div className="build-head">
+                <div className="build-title">
+                  <span className="item-name">{b.moduleName}</span>
+                  <Tag>{b.version}</Tag>
+                  <Tag
+                    className={
+                      b.status === "building" ? "tag-progress" : undefined
+                    }
+                    color={
+                      b.status === "success"
+                        ? "success"
+                        : b.status === "failed"
+                          ? "error"
+                          : b.status === "queued"
+                            ? undefined
+                            : "processing"
+                    }
+                  >
+                    {buildStatusLabel}
+                  </Tag>
+                  {autoItem && (
+                    <Tag>构建后安装 · {appScopeLabel[autoItem.scope]}</Tag>
+                  )}
+                  {installing === b.id ? (
+                    <Tag className="tag-progress" color="processing">
+                      安装中
+                    </Tag>
+                  ) : b.installStatus ? (
+                    <Tag
+                      color={
+                        b.installStatus === "success" ? "success" : "error"
+                      }
+                    >
+                      {b.installStatus === "success" ? "已安装" : "安装失败"}
+                    </Tag>
+                  ) : (
+                    b.status === "success" && !autoItem && <Tag>未安装</Tag>
+                  )}
+                </div>
                     {/* 每一项整体换行，“用时 3 分 10 秒”不会被拆到两行。 */}
                     <Typography.Text type="secondary" className="meta">
                       {[
@@ -893,18 +895,7 @@ export default function Home({
           ) : undefined
         }
       >
-        {hideUpload ? (
-          <Tabs
-            activeKey={taskTab}
-            onChange={(key) => setTaskTab(key as "builds" | "installs")}
-            items={[
-              { key: "builds", label: "构建记录", children: buildListContent },
-              { key: "installs", label: "安装记录", children: installListContent },
-            ]}
-          />
-        ) : (
-          buildListContent
-        )}
+        {buildListContent}
       </Card>
     </section>
   );
