@@ -48,6 +48,7 @@ func main() {
 	api.HandleFunc("GET /api/platform/builder/builds", h.list)
 	api.HandleFunc("POST /api/platform/builder/builds", h.upload)
 	api.HandleFunc("GET /api/platform/builder/builds/{id}", h.detail)
+	api.HandleFunc("POST /api/platform/builder/builds/{id}/rebuild", h.rebuild)
 	api.HandleFunc("GET /api/platform/builder/builds/{id}/package", h.download)
 	api.HandleFunc("DELETE /api/platform/builder/builds/{id}", h.remove)
 	api.HandleFunc("GET /api/platform/builder/builds/{id}/install", h.installLog)
@@ -108,13 +109,86 @@ func (h *handlers) me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"name": user.Name, "menus": []string{"home", "settings"}, "admin": isAdmin(r)})
 }
 
+func (h *handlers) hasSource(id int64) bool {
+	info, err := os.Stat(h.builder.sourcePath(id))
+	return err == nil && !info.IsDir()
+}
+
 func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 	builds, err := h.store.List(r.Context())
 	if err != nil {
 		internalError(w, err)
 		return
 	}
+	for i := range builds {
+		if builds[i].Status == statusFailed {
+			builds[i].HasSource = h.hasSource(builds[i].ID)
+		}
+	}
 	writeJSON(w, http.StatusOK, builds)
+}
+
+// rebuild 从一条失败构建记录保留的源码包发起新的构建任务，无需重新上传。
+func (h *handlers) rebuild(w http.ResponseWriter, r *http.Request) {
+	orig, ok := h.find(w, r)
+	if !ok {
+		return
+	}
+	if orig.Status != statusFailed {
+		writeError(w, http.StatusBadRequest, "只有失败的构建记录支持重新构建")
+		return
+	}
+	srcPath := h.builder.sourcePath(orig.ID)
+	if _, err := os.Stat(srcPath); err != nil {
+		writeError(w, http.StatusNotFound, "该记录的源码包已清理，请重新上传源码包")
+		return
+	}
+	rec := &Build{
+		ModuleID:     orig.ModuleID,
+		ModuleName:   orig.ModuleName,
+		Version:      orig.Version,
+		CreatedBy:    auth.UserFrom(r.Context()).Name,
+		InstallAfter: orig.InstallAfter,
+	}
+	if err := h.store.Add(r.Context(), rec); err != nil {
+		internalError(w, err)
+		return
+	}
+	dstPath := h.builder.sourcePath(rec.ID)
+	if err := os.MkdirAll(h.builder.buildDir(rec.ID), 0o755); err != nil {
+		h.store.Delete(r.Context(), rec.ID)
+		internalError(w, err)
+		return
+	}
+	if err := copyOrLinkFile(srcPath, dstPath); err != nil {
+		os.RemoveAll(h.builder.buildDir(rec.ID))
+		h.store.Delete(r.Context(), rec.ID)
+		internalError(w, err)
+		return
+	}
+	h.builder.enqueue(rec.ID)
+	writeJSON(w, http.StatusCreated, rec)
+}
+
+func copyOrLinkFile(src, dst string) error {
+	if err := os.Link(src, dst); err == nil {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		os.Remove(dst)
+		return err
+	}
+	return out.Close()
 }
 
 // upload 接收源码包（表单字段 source，可选 installAfter）。先按平台规则检查清单和 compose.yaml，通过了才排队构建。
@@ -227,6 +301,7 @@ func (h *handlers) detail(w http.ResponseWriter, r *http.Request) {
 	log, truncated := tail(h.builder.logPath(rec.ID), maxLogSize)
 	var diagnosis *BuildDiagnosis
 	if rec.Status == statusFailed {
+		rec.HasSource = h.hasSource(rec.ID)
 		if st, err := h.store.Settings(r.Context()); err == nil {
 			diagnosis = diagnoseBuild(log, st)
 		}

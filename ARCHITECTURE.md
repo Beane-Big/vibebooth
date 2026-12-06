@@ -246,7 +246,7 @@ permissions:
 
 联系人中的当前账号只显示一次，管理员账号详情合并为账号和权限，不再提供单独的资料编辑。姓名和头像只能通过本人 `/me/name`、`/me/photo` 修改；旧管理员人员编辑接口拒绝写入。账号状态接口只接收角色和停用状态，不接收身份资料；管理员备注使用独立的 `/users/{id}/remark` 接口，重置密码仍要求验证管理员当前密码。
 
-独立「应用管理」位于 `/applications`，统一由平台「应用管理」权限（`modules`，默认仅管理员拥有，管理员可在联系人权限中按需授权给其他用户）控制，包含三个页签：「应用管理」（展示已安装应用列表，支持设置访问范围、打开方式与卸载）、「构建和安装」（统一上传区自动识别源码包/软件包并打标签，源码包支持勾选「构建后安装」与权限范围，同时上传两类包时按混合队列处理；下方展示构建记录与构建设置）和「应用开发」（开发指引与 Skill 下载）。安装器、构建服务（`/api/platform/builder/`）与访问范围配置（`/api/platform/app-access`）统一校验 `modules` 权限；旧地址 `/applications/build`、`/applications/build/settings`、`/admin/modules`、`/apps/builder/` 均兼容指向对应页签。
+独立「应用管理」位于 `/applications`，统一由平台「应用管理」权限（`modules`，默认仅管理员拥有，管理员可在联系人权限中按需授权给其他用户）控制，包含三个页签：「应用管理」（展示已安装应用列表，支持设置访问范围、打开方式与卸载）、「构建和安装」（统一上传区自动识别源码包/软件包并打标签，源码包支持勾选「构建后安装」与权限范围，同时上传两类包时按混合队列处理，提交或安装成功后自动移出待上传列表；下方「任务记录」卡片并列展示「构建记录」与「安装记录」，失败的构建记录会保留源码包直到记录被清理并支持通过 `POST /api/platform/builder/builds/{id}/rebuild` 一键重新构建，构建成功后自动删除源码包省空间）和「应用开发」（开发指引与 Skill 下载）。安装器、构建服务（`/api/platform/builder/`）与访问范围配置（`/api/platform/app-access`）统一校验 `modules` 权限；旧地址 `/applications/build`、`/applications/build/settings`、`/admin/modules`、`/apps/builder/` 均兼容指向对应页签。
 
 上传、记录和设置页面位于 `portal/src/pages/builder/`，使用门户的 Ant Design 配置、样式和滚动容器。旧构建器首页和设置地址分别跳转到 `/applications/build` 和 `/applications/build/settings`。
 

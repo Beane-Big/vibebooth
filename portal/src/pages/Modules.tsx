@@ -21,6 +21,7 @@ import { useInstallContext } from "../installContext";
 import { inspectDroppedZip } from "../zipInspect";
 import BuilderHome, { enqueueAutoInstall } from "./builder/Home";
 import { api as builderApi, BUILDS_CHANGED_EVENT, maxSourceMB } from "./builder/api";
+import { upsertPackageInstallRecord } from "./builder/installRecords";
 
 // 排队处理的一个压缩包：上传时在浏览器端自动识别是软件包还是源码包。
 // confirm 表示软件包声明了特权，等管理员确认；确认后带上 allowPrivileges 重新排队。
@@ -337,11 +338,8 @@ export default function Modules({
         enqueueAutoInstall(build.id, item.scope);
       }
       window.dispatchEvent(new CustomEvent(BUILDS_CHANGED_EVENT));
-      patch(item.key, {
-        status: "done",
-        progress: 1,
-        message: item.installAfter ? "已提交构建，构建成功后将自动安装。" : "已提交构建队列。",
-      });
+      // 源码包提交进构建队列后直接移出待上传列表，在下方“任务记录 → 构建记录”查看进度。
+      setQueue((q) => q.filter((x) => x.key !== item.key));
     } catch (err) {
       patch(item.key, {
         status: "failed",
@@ -355,6 +353,22 @@ export default function Modules({
     const inspected = await inspectDroppedZip(item.file).catch(() => null);
     const m = inspected?.manifest;
     const moduleId = m?.id || item.file.name.replace(/\.zip$/i, "");
+    const recordId = `pkg-${Date.now()}-${item.key}`;
+    const createdAt = new Date().toISOString();
+    const baseRecord = {
+      id: recordId,
+      fileName: item.file.name,
+      moduleId,
+      moduleName: m?.name || item.moduleName || moduleId,
+      version: m?.version || item.version,
+      createdAt,
+    };
+    upsertPackageInstallRecord({
+      ...baseRecord,
+      status: "installing",
+      message: "正在上传并安装…",
+      log: "",
+    });
     const taskKey = installCtx?.beginExternalTask({
       moduleId,
       name: m?.name || moduleId,
@@ -409,21 +423,38 @@ export default function Modules({
         canManageAccess ? item.scope : undefined,
       );
       if (taskKey && installCtx) installCtx.completeExternalTask(taskKey);
-      patch(item.key, {
-        status: "done",
-        message: accessError
-          ? `已安装，应用列表已自动刷新（权限范围设置失败：${accessError}）。`
-          : "已安装，应用列表已自动刷新。",
+      upsertPackageInstallRecord({
+        ...baseRecord,
+        moduleId: module.id,
+        moduleName: module.name,
+        version: module.version,
+        status: "success",
+        message: accessError ? `权限范围设置失败：${accessError}` : "",
         log,
       });
+      // 安装成功后直接移出待上传列表，记录留在下方“任务记录 → 安装记录”。
+      setQueue((q) => q.filter((x) => x.key !== item.key));
     } catch (err) {
       if (installTimer !== undefined) window.clearInterval(installTimer);
       if (taskKey && installCtx) installCtx.abortExternalTask(taskKey);
       if (err instanceof ApiError && err.status === 409) {
+        upsertPackageInstallRecord({
+          ...baseRecord,
+          status: "failed",
+          message: "等待确认特权",
+          log: "",
+        });
         patch(item.key, { status: "confirm", privileges: err.privileges });
       } else {
         const log = err instanceof ApiError ? err.log : "";
-        patch(item.key, { status: "failed", message: err instanceof Error ? err.message : "安装失败", log });
+        const errMsg = err instanceof Error ? err.message : "安装失败";
+        upsertPackageInstallRecord({
+          ...baseRecord,
+          status: "failed",
+          message: errMsg,
+          log,
+        });
+        patch(item.key, { status: "failed", message: errMsg, log });
       }
     } finally {
       load();
@@ -455,7 +486,6 @@ export default function Modules({
 
   const waiting = queue.filter((it) => it.status === "waiting").length;
   const inspecting = queue.some((it) => it.status === "inspecting");
-  const finished = queue.filter((it) => it.status === "done").length;
 
   const showBuildInstall = section !== "installed";
   const showInstalled = section !== "build-install";
@@ -500,9 +530,6 @@ export default function Modules({
                   loading={running || inspecting}
                 >
                   {actionButtonText(queue, running)}
-                </Button>
-                <Button onClick={() => setQueue((q) => q.filter((it) => it.status !== "done"))} disabled={finished === 0}>
-                  清除已完成
                 </Button>
               </Space>
             )}

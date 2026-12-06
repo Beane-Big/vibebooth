@@ -42,6 +42,7 @@ type Build struct {
 	InstalledBy   string     `json:"installedBy"`
 	InstalledAt   *time.Time `json:"installedAt"`
 	InstallAfter  bool       `json:"installAfter"` // 上传时是否勾选“构建并安装”；为 true 时构建成功不再推送“前往安装”消息
+	HasSource     bool       `json:"hasSource"`    // 失败记录是否仍保留着源码包，供前端展示“重新构建”按钮
 }
 
 // 安装结果。

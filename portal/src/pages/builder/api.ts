@@ -20,6 +20,7 @@ export type Build = {
   installedBy: string;
   installedAt: string | null;
   installAfter?: boolean;
+  hasSource?: boolean;
 };
 
 // 保留规则：每个模块成功和失败的构建各留最近 maxPackages 个，超过 maxDays 天或超出总空间上限的删除。
@@ -156,6 +157,7 @@ export const api = {
   build: (id: number) => request<BuildDetail>(`/api/platform/builder/builds/${id}`),
   upload: (file: File, installAfter = false, onProgress?: (fraction: number) => void) =>
     uploadSource(file, installAfter, onProgress),
+  rebuild: (id: number) => request<Build>(`/api/platform/builder/builds/${id}/rebuild`, { method: "POST" }),
   removeBuild: (id: number) => request<void>(`/api/platform/builder/builds/${id}`, { method: "DELETE" }),
   installLog: (id: number) => request<{ log: string }>(`/api/platform/builder/builds/${id}/install`),
   saveInstall: (id: number, ok: boolean, log: string) =>

@@ -139,8 +139,10 @@ func (b *builder) runOne(ctx context.Context, id int64) {
 			fmt.Fprintf(log, "\n提示：%s\n", hint)
 		}
 	}
-	// 源码包只在构建时用到，构建完就删掉，省得占地方。
-	os.Remove(b.sourcePath(id))
+	// 构建成功后删掉源码包省空间；失败时保留源码包供“重新构建”使用（随失败记录清理策略自动回收）。
+	if buildErr == nil {
+		os.Remove(b.sourcePath(id))
+	}
 	if err := b.store.Finish(context.WithoutCancel(ctx), id, buildErr, hint, size); err != nil {
 		slog.Error("更新构建状态失败", "id", id, "err", err)
 	}

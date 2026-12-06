@@ -1,4 +1,4 @@
-import { Alert, App as AntApp, Button, Card, Checkbox, List, Select, Space, Tag, Typography, Upload } from "antd";
+import { Alert, App as AntApp, Button, Card, Checkbox, List, Select, Space, Tabs, Tag, Typography, Upload } from "antd";
 import { ClearOutlined, CopyOutlined, DownloadOutlined, InboxOutlined, SettingOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -31,6 +31,12 @@ import {
 } from "./api";
 import { useInstallContext } from "../../installContext";
 import { inspectDroppedZip } from "../../zipInspect";
+import {
+  loadPackageInstallRecords,
+  removePackageInstallRecord,
+  subscribePackageInstallRecords,
+  type PackageInstallRecord,
+} from "./installRecords";
 
 
 // 展开在某条记录下方的内容：构建日志或安装日志，同一时间只展开一个。
@@ -103,7 +109,11 @@ export default function Home({
   const busy = uploading !== null;
   // 点了“删除”或“取消”、等确认的记录。
   const [removing, setRemoving] = useState<number | null>(null);
+  const [rebuilding, setRebuilding] = useState<number | null>(null);
   const [installing, setInstalling] = useState<number | null>(null);
+  const [pkgRecords, setPkgRecords] = useState<PackageInstallRecord[]>(loadPackageInstallRecords);
+  const [expandedPkg, setExpandedPkg] = useState<string | null>(null);
+  const [taskTab, setTaskTab] = useState<"builds" | "installs">("builds");
   // 点了“安装”、等确认的记录；current 是平台上已装的同一个模块，没装过是 null。
   const [pending, setPending] = useState<{
     id: number;
@@ -185,9 +195,16 @@ export default function Home({
       setAuto(loadAuto());
       load();
     };
+    const unsubPkg = subscribePackageInstallRecords((next) => {
+      setPkgRecords(next);
+      if (next.some((r) => r.status === "installing")) {
+        setTaskTab("installs");
+      }
+    });
     window.addEventListener(BUILDS_CHANGED_EVENT, onBuildsChanged);
     window.addEventListener(APPS_CHANGED_EVENT, syncAccess);
     return () => {
+      unsubPkg();
       window.removeEventListener(BUILDS_CHANGED_EVENT, onBuildsChanged);
       window.removeEventListener(APPS_CHANGED_EVENT, syncAccess);
     };
@@ -506,89 +523,106 @@ export default function Home({
     load();
   }
 
-  return (
-    <section className="builder-page">
-      {!hideUpload && (
-        <Card
-          title="上传源码包"
-          extra={
-            <Space>
-              <Button href={skillUrl} icon={<DownloadOutlined />}>
-                下载开发 Skill
-              </Button>
-              {me?.menus.includes("settings") && (
-                <Button onClick={onSettings} icon={<SettingOutlined />}>
-                  设置
-                </Button>
-              )}
-            </Space>
-          }
-        >
-          <form className="stack" onSubmit={upload}>
-            <Typography.Text type="secondary">
-              服务器会按仓库里的 compose.yaml 和 Dockerfile 构建出软件包。模块的
-              id、名称和版本都以源码包里的 module.yaml 为准。
-            </Typography.Text>
-            <FileDrop
-              files={files}
-              errors={fileErrors}
-              uploading={uploading}
-              canInstall={Boolean(me?.admin)}
-              onAdd={add}
-              onRemove={removeFile}
-              onToggleInstall={toggleInstall}
-              onChangeScope={changeScope}
-              onError={setError}
-            />
-            <div className="actions">
-              <Button
-                type="primary"
-                loading={busy}
-                htmlType="submit"
-                disabled={!files.length || busy}
-              >
-                {busy ? uploadingText(uploading, files.length) : "开始构建"}
-              </Button>
-            </div>
-            {error && <Alert type="error" showIcon message={<>{error}</>} />}
-          </form>
-        </Card>
-      )}
+  async function rebuild(b: Build) {
+    setRebuilding(b.id);
+    setError("");
+    try {
+      const created = await api.rebuild(b.id);
+      if (b.installAfter) {
+        const scope = accessMapRef.current[b.moduleId]?.scope ?? defaultAppScope;
+        enqueueAutoInstall(created.id, scope);
+        setAuto(loadAuto());
+      }
+      setTaskTab("builds");
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "重新构建失败");
+    } finally {
+      setRebuilding(null);
+    }
+  }
 
-      <Card
-        title="构建记录"
-        extra={
-          hideUpload ? (
-            <Space>
-              <Button href={skillUrl} icon={<DownloadOutlined />}>
-                下载开发 Skill
-              </Button>
-              {me?.menus.includes("settings") && (
-                <Button onClick={onSettings} icon={<SettingOutlined />}>
-                  构建设置
+  const installListContent = (
+    <List
+      dataSource={pkgRecords}
+      locale={{ emptyText: "还没有软件包安装记录。" }}
+      renderItem={(rec) => {
+        const open = expandedPkg === rec.id;
+        return (
+          <List.Item key={rec.id} className="build-row">
+            <div className="build-head">
+              <div className="build-title">
+                <span className="item-name">{rec.moduleName}</span>
+                {rec.version && <Tag>{rec.version}</Tag>}
+                <Tag
+                  className={rec.status === "installing" ? "tag-progress" : undefined}
+                  color={
+                    rec.status === "success"
+                      ? "success"
+                      : rec.status === "failed"
+                        ? "error"
+                        : "processing"
+                  }
+                >
+                  {rec.status === "success" ? "已安装" : rec.status === "failed" ? "安装失败" : "安装中"}
+                </Tag>
+              </div>
+              <Typography.Text type="secondary" className="meta">
+                {[rec.moduleId, rec.fileName, formatTime(rec.createdAt), rec.message]
+                  .filter(Boolean)
+                  .map((text, i) => (
+                    <span key={i}>{text}</span>
+                  ))}
+              </Typography.Text>
+            </div>
+            <div className="actions">
+              {rec.log && (
+                <Button onClick={() => setExpandedPkg(open ? null : rec.id)}>
+                  {open ? "收起日志" : "安装日志"}
                 </Button>
               )}
-            </Space>
-          ) : undefined
-        }
-      >
-        <section className="stack">
-          {hideUpload && error && <Alert type="error" showIcon message={<>{error}</>} />}
-          <div className="section-head">
-            {rules && (
-              <Typography.Text type="secondary">
-                每个应用的成功和失败记录各保留最近 {rules.maxPackages} 个，超过{" "}
-                {rules.maxDays} 天
-                {rules.maxStorageGB ? `或总计超过 ${rules.maxStorageGB} GB ` : ""}
-                的自动删除，软件包和日志一起删除。
-              </Typography.Text>
+              {rec.status !== "installing" && (
+                <Button
+                  type="link"
+                  danger
+                  onClick={() => {
+                    if (open) setExpandedPkg(null);
+                    removePackageInstallRecord(rec.id);
+                  }}
+                >
+                  删除
+                </Button>
+              )}
+            </div>
+            {open && rec.log && (
+              <div className="detail stack">
+                <pre className="log">{rec.log}</pre>
+              </div>
             )}
-          </div>
-          <List
-            loading={!loaded && !error}
-            dataSource={builds}
-            locale={{ emptyText: "还没有构建过。" }}
-            renderItem={(b) => {
+          </List.Item>
+        );
+      }}
+    />
+  );
+
+  const buildListContent = (
+    <section className="stack">
+      {hideUpload && error && <Alert type="error" showIcon message={<>{error}</>} />}
+      <div className="section-head">
+        {rules && (
+          <Typography.Text type="secondary">
+            每个应用的成功和失败记录各保留最近 {rules.maxPackages} 个，超过{" "}
+            {rules.maxDays} 天
+            {rules.maxStorageGB ? `或总计超过 ${rules.maxStorageGB} GB ` : ""}
+            的自动删除，软件包和日志一起删除。
+          </Typography.Text>
+        )}
+      </div>
+      <List
+        loading={!loaded && !error}
+        dataSource={builds}
+        locale={{ emptyText: "还没有构建记录。" }}
+        renderItem={(b) => {
               const open = expanded?.id === b.id ? expanded.panel : null;
               const retention = rules && retentionText(b, builds, rules);
               const seconds = elapsed(b);
@@ -679,6 +713,15 @@ export default function Home({
                           pending?.id === b.id) && (
                           <Button onClick={() => toggle(b.id, "install")}>
                             {open === "install" ? "收起安装日志" : "安装日志"}
+                          </Button>
+                        )}
+                        {b.status === "failed" && b.hasSource && (
+                          <Button
+                            onClick={() => rebuild(b)}
+                            loading={rebuilding === b.id}
+                            disabled={rebuilding !== null}
+                          >
+                            重新构建
                           </Button>
                         )}
                         {b.status === "success" && (
@@ -782,6 +825,86 @@ export default function Home({
             }}
           />
         </section>
+  );
+
+  return (
+    <section className="builder-page">
+      {!hideUpload && (
+        <Card
+          title="上传源码包"
+          extra={
+            <Space>
+              <Button href={skillUrl} icon={<DownloadOutlined />}>
+                下载开发 Skill
+              </Button>
+              {me?.menus.includes("settings") && (
+                <Button onClick={onSettings} icon={<SettingOutlined />}>
+                  设置
+                </Button>
+              )}
+            </Space>
+          }
+        >
+          <form className="stack" onSubmit={upload}>
+            <Typography.Text type="secondary">
+              服务器会按仓库里的 compose.yaml 和 Dockerfile 构建出软件包。模块的
+              id、名称和版本都以源码包里的 module.yaml 为准。
+            </Typography.Text>
+            <FileDrop
+              files={files}
+              errors={fileErrors}
+              uploading={uploading}
+              canInstall={Boolean(me?.admin)}
+              onAdd={add}
+              onRemove={removeFile}
+              onToggleInstall={toggleInstall}
+              onChangeScope={changeScope}
+              onError={setError}
+            />
+            <div className="actions">
+              <Button
+                type="primary"
+                loading={busy}
+                htmlType="submit"
+                disabled={!files.length || busy}
+              >
+                {busy ? uploadingText(uploading, files.length) : "开始构建"}
+              </Button>
+            </div>
+            {error && <Alert type="error" showIcon message={<>{error}</>} />}
+          </form>
+        </Card>
+      )}
+
+      <Card
+        title="任务记录"
+        extra={
+          hideUpload ? (
+            <Space>
+              <Button href={skillUrl} icon={<DownloadOutlined />}>
+                下载开发 Skill
+              </Button>
+              {me?.menus.includes("settings") && (
+                <Button onClick={onSettings} icon={<SettingOutlined />}>
+                  构建设置
+                </Button>
+              )}
+            </Space>
+          ) : undefined
+        }
+      >
+        {hideUpload ? (
+          <Tabs
+            activeKey={taskTab}
+            onChange={(key) => setTaskTab(key as "builds" | "installs")}
+            items={[
+              { key: "builds", label: "构建记录", children: buildListContent },
+              { key: "installs", label: "安装记录", children: installListContent },
+            ]}
+          />
+        ) : (
+          buildListContent
+        )}
       </Card>
     </section>
   );
