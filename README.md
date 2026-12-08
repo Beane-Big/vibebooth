@@ -18,9 +18,11 @@
 
 运行 Vibebooth **不需要预先安装 Node.js、Go 或数据库**；即使还没装 Docker，一键脚本也会自动帮你安装并启动。
 
-### 1. 一键安装并启动
+### 1. 安装并启动
 
-根据你的电脑或服务器系统，打开命令行窗口，粘贴并运行对应的一条命令：
+#### 方式一：一键部署安装（推荐）
+
+默认直接拉取预构建镜像免编译启动，后续可在网页端 **「平台设置 → 关于」** 中一键检查并更新平台。根据你的电脑或服务器系统，打开命令行窗口，粘贴并运行对应的一条命令：
 
 - **Windows（在开始菜单打开 PowerShell）**：
 
@@ -38,7 +40,27 @@
 
   > Linux 会自动安装 Docker 并按网络环境自动配置国内加速源；macOS 已安装 Homebrew 时会自动安装并启动 Docker Desktop（未安装 Homebrew 时会提示安装 [Docker Desktop](https://www.docker.com/products/docker-desktop/) 或 [OrbStack](https://orbstack.dev/)，装好后重新运行一次即可）。
 
-> 如果你已经把代码下载到了本地目录，可以直接运行 `bash scripts/install.sh`（macOS / Linux）或 `powershell -ExecutionPolicy Bypass -File scripts\install.ps1`（Windows）。
+#### 方式二：源码部署安装（适合本地开发与自定义修改）
+
+如果需要直接从最新源码构建镜像，先拉取仓库后加 `--from-source`（Windows 为 `-FromSource`）运行安装脚本：
+
+- **macOS / Linux / WSL Ubuntu**：
+
+  ```bash
+  git clone --depth 1 https://github.com/Beane-Big/vibebooth.git ~/vibebooth
+  cd ~/vibebooth
+  bash scripts/install.sh --from-source
+  ```
+
+- **Windows（PowerShell）**：
+
+  ```powershell
+  git clone --depth 1 https://github.com/Beane-Big/vibebooth.git "$env:USERPROFILE\vibebooth"
+  cd "$env:USERPROFILE\vibebooth"
+  powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -FromSource
+  ```
+
+> 源码部署不支持网页端一键更新，后续更新代码请在安装目录执行 `git pull && docker compose up -d --build`。
 
 ### 2. 打开浏览器并登录
 
@@ -52,8 +74,8 @@
 首次登录后，首页会显示新手指引，按步骤点几下就能完成个性化设置：
 
 - **修改默认密码**：在「联系人 → 我」里把初始密码改成自己的密码。
-- **自定义站点与通知**：在「设置」里修改平台名称、图标，在「设置 → 消息通知」按需开启浏览器系统通知、配置各应用通知开关或离线推送通道（Bark、企业微信、飞书、钉钉）。
-- **开启自动备份**：在「设置 → 数据备份」里设置定时备份或远程备份，保护你的所有应用数据。
+- **自定义站点与通知**：在「平台设置」里修改平台名称、图标，在「设置 → 消息通知」按需开启浏览器系统通知、配置各应用通知开关或离线推送通道（Bark、企业微信、飞书、钉钉）。
+- **开启自动备份**：在「平台设置 → 数据备份」里设置定时备份或远程备份，保护你的所有应用数据。
 
 ### 4. 用 AI 做出并安装你的第一个应用
 
@@ -73,7 +95,11 @@
 在安装目录（默认 `~/vibebooth` 或 `%USERPROFILE%\vibebooth`）中执行：
 
 ```bash
-docker compose ps             # 查看运行状态
-docker compose down           # 停止服务（数据会保留，不会丢失）
-docker compose up -d          # 重新启动服务
+docker compose ps                   # 查看运行状态
+docker compose down                 # 停止服务（数据会保留，不会丢失）
+docker compose up -d                # 重新启动服务
 ```
+
+- **平台更新**：
+  - 一键部署安装：直接在网页端 **「平台设置 → 关于」** 点击「检查更新 / 一键更新」即可。
+  - 源码部署安装：在安装目录执行 `git pull && docker compose up -d --build`。
