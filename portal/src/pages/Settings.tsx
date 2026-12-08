@@ -4,6 +4,7 @@ import {
   App as AntApp,
   Button,
   Card,
+  Descriptions,
   Empty,
   Flex,
   Form,
@@ -24,16 +25,19 @@ import {
 } from "antd";
 import {
   BellOutlined,
+  CloudDownloadOutlined,
   CloudSyncOutlined,
   CloudUploadOutlined,
   DeleteOutlined,
   DownloadOutlined,
   HistoryOutlined,
+  InfoCircleOutlined,
   LoadingOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
   SendOutlined,
   SettingOutlined,
+  SyncOutlined,
   UploadOutlined,
 } from "@ant-design/icons";
 import {
@@ -49,6 +53,8 @@ import {
   type Me,
   type NotificationAppPref,
   type NotificationChannel,
+  type PlatformInfo,
+  type PlatformUpdateStatus,
 } from "../api";
 import {
   getBrowserNotifyPermission,
@@ -130,15 +136,21 @@ export default function Settings({ me }: { me: Me }) {
   );
 }
 
-// 平台设置：仅管理员可见，配置站点品牌与数据备份。
+// 平台设置：仅管理员可见，配置站点品牌、数据备份与平台版本更新。
 export function PlatformSettings({ entryPath }: { entryPath?: string }) {
   const screens = Grid.useBreakpoint();
-  const isBackupPath = (p?: string) => p === "/settings/backup" || p === "/platform-settings/backup";
-  const [activeKey, setActiveKey] = useState(() => (isBackupPath(entryPath) ? "backup" : "site"));
+  const resolveTab = (p?: string) => {
+    if (p === "/settings/backup" || p === "/platform-settings/backup") return "backup";
+    if (p === "/settings/about" || p === "/platform-settings/about") return "about";
+    return "site";
+  };
+  const [activeKey, setActiveKey] = useState(() => resolveTab(entryPath));
 
   useEffect(() => {
-    if (isBackupPath(entryPath)) {
+    if (entryPath === "/settings/backup" || entryPath === "/platform-settings/backup") {
       setActiveKey("backup");
+    } else if (entryPath === "/settings/about" || entryPath === "/platform-settings/about") {
+      setActiveKey("about");
     } else if (entryPath === "/platform-settings") {
       setActiveKey("site");
     }
@@ -169,6 +181,16 @@ export function PlatformSettings({ entryPath }: { entryPath?: string }) {
             </Space>
           ),
           children: <BackupSettingsPanel />,
+        },
+        {
+          key: "about",
+          label: (
+            <Space size={6}>
+              <InfoCircleOutlined />
+              <span>关于</span>
+            </Space>
+          ),
+          children: <AboutPanel />,
         },
       ]}
     />
@@ -1052,6 +1074,266 @@ function BackupSettingsPanel() {
           </div>
         </Flex>
       </Modal>
+    </Flex>
+  );
+}
+
+function AboutPanel() {
+  const { message } = AntApp.useApp();
+  const [info, setInfo] = useState<PlatformInfo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [checking, setChecking] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [showLog, setShowLog] = useState(false);
+
+  const loadInfo = async (check = false) => {
+    if (check) setChecking(true);
+    try {
+      const data = await api.platformInfo(check);
+      setInfo(data);
+      if (check) {
+        if (data.checkError) {
+          message.warning(data.checkError);
+        } else if (data.updateAvailable) {
+          message.info(data.latestVersion ? `发现新版本 v${data.latestVersion}` : "发现可用更新");
+        } else {
+          message.success("当前已是最新版本");
+        }
+      }
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : "读取版本信息失败");
+    } finally {
+      setLoading(false);
+      setChecking(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadInfo(false);
+  }, []);
+
+  const updateStatus: PlatformUpdateStatus | undefined = info?.status;
+  const isUpdating = Boolean(updateStatus?.running || reconnecting);
+
+  useEffect(() => {
+    if (!isUpdating) return;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await api.platformUpdateStatus();
+        if (!active) return;
+        setReconnecting(false);
+        setInfo((prev) =>
+          prev
+            ? {
+                ...prev,
+                version: res.version || prev.version,
+                commit: res.commit ?? prev.commit,
+                status: res.status,
+              }
+            : prev
+        );
+        if (!res.status.running) {
+          if (res.status.phase === "done") {
+            message.success(res.status.message || "平台更新完成");
+            void loadInfo(false);
+          } else if (res.status.phase === "error") {
+            message.error(res.status.error || "更新失败");
+          }
+        }
+      } catch {
+        // 平台服务重启期间可能短暂断开，保持轮询等待恢复。
+        if (active) setReconnecting(true);
+      }
+    }, 2000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isUpdating]);
+
+  const startUpdate = async () => {
+    setStarting(true);
+    try {
+      await api.startPlatformUpdate();
+      setInfo((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: {
+                ...prev.status,
+                running: true,
+                phase: "pulling",
+                message: "正在拉取最新平台镜像...",
+                error: "",
+              },
+            }
+          : prev
+      );
+      message.info("已开始更新平台");
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : "启动更新失败");
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const versionLabel = info?.version
+    ? info.version === "dev"
+      ? "dev"
+      : info.version.startsWith("v")
+        ? info.version
+        : `v${info.version}`
+    : "-";
+
+  const deployModeLabel =
+    info?.deployMode === "prebuilt"
+      ? "预构建镜像"
+      : info?.deployMode === "source"
+        ? "源码构建"
+        : "未知";
+
+  return (
+    <Flex vertical gap={16} style={{ maxWidth: 720 }}>
+      <Card
+        title="关于 Vibebooth"
+        loading={loading}
+        extra={
+          <Space>
+            <Button
+              icon={<SyncOutlined spin={checking} />}
+              disabled={checking || isUpdating}
+              onClick={() => void loadInfo(true)}
+            >
+              检查更新
+            </Button>
+            {info?.canSelfUpdate && (
+              <Popconfirm
+                title="确认更新平台？"
+                description="更新过程中平台服务将短暂重启，已安装应用数据不受影响。"
+                okText="开始更新"
+                cancelText="取消"
+                onConfirm={() => void startUpdate()}
+                disabled={starting || isUpdating}
+              >
+                <Button
+                  type="primary"
+                  icon={<CloudDownloadOutlined />}
+                  loading={starting || isUpdating}
+                >
+                  一键更新
+                </Button>
+              </Popconfirm>
+            )}
+          </Space>
+        }
+      >
+        <Flex vertical gap={16}>
+          <Descriptions column={1} size="small" labelStyle={{ width: 100, color: "var(--muted)" }}>
+            <Descriptions.Item label="当前版本">
+              <Space size={8} wrap>
+                <Typography.Text strong>{versionLabel}</Typography.Text>
+                {info?.commit && <Tag>{info.commit}</Tag>}
+                {info?.currentTag && info.deployMode === "prebuilt" && (
+                  <Tag color="default">{info.currentTag}</Tag>
+                )}
+              </Space>
+            </Descriptions.Item>
+            <Descriptions.Item label="部署方式">
+              <Space size={8}>
+                <span>{deployModeLabel}</span>
+                {info?.deployMode === "source" && (
+                  <Typography.Text type="secondary">请在服务器通过 git pull 与 docker compose 更新</Typography.Text>
+                )}
+              </Space>
+            </Descriptions.Item>
+            {info?.checkedAt && (
+              <Descriptions.Item label="最新版本">
+                <Space size={8} wrap>
+                  {info.latestVersion ? (
+                    info.releaseUrl ? (
+                      <Typography.Link href={info.releaseUrl} target="_blank" rel="noreferrer">
+                        v{info.latestVersion}
+                      </Typography.Link>
+                    ) : (
+                      <span>v{info.latestVersion}</span>
+                    )
+                  ) : (
+                    <span>{info.digestChanged ? "发现新镜像" : versionLabel}</span>
+                  )}
+                  {info.updateAvailable ? (
+                    <Tag color="processing">有可用更新</Tag>
+                  ) : !info.checkError ? (
+                    <Tag color="success">已是最新</Tag>
+                  ) : null}
+                </Space>
+              </Descriptions.Item>
+            )}
+          </Descriptions>
+
+          {isUpdating && (
+            <Alert
+              type="info"
+              showIcon
+              icon={<LoadingOutlined />}
+              message={
+                reconnecting
+                  ? "平台服务正在重启，等待恢复..."
+                  : updateStatus?.message || "正在更新平台..."
+              }
+            />
+          )}
+
+          {!isUpdating && updateStatus?.phase === "done" && (
+            <Alert
+              type="success"
+              showIcon
+              message={updateStatus.message || "平台更新完成"}
+              action={
+                <Button size="small" type="primary" onClick={() => window.location.reload()}>
+                  刷新页面
+                </Button>
+              }
+            />
+          )}
+
+          {!isUpdating && updateStatus?.phase === "error" && (
+            <Alert
+              type="error"
+              showIcon
+              message={updateStatus.message || "更新失败"}
+              description={updateStatus.error}
+            />
+          )}
+
+          {updateStatus?.log && (
+            <div>
+              <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setShowLog((v) => !v)}>
+                {showLog ? "收起更新日志" : "查看更新日志"}
+              </Button>
+              {showLog && (
+                <pre
+                  style={{
+                    marginTop: 8,
+                    padding: 12,
+                    borderRadius: 8,
+                    background: "rgba(0,0,0,0.04)",
+                    maxHeight: 280,
+                    overflow: "auto",
+                    fontSize: 12,
+                    lineHeight: 1.5,
+                    whiteSpace: "pre-wrap",
+                    wordBreak: "break-all",
+                  }}
+                >
+                  {updateStatus.log}
+                </pre>
+              )}
+            </div>
+          )}
+        </Flex>
+      </Card>
     </Flex>
   );
 }

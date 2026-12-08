@@ -26,10 +26,11 @@ const maxPackageSize = 2 << 30
 type server struct {
 	installer *Installer
 	backups   *BackupManager
+	updater   *PlatformUpdater
 }
 
 // routes 的接口都在 /api/platform/installer/ 下。网关先请平台核心校验对应平台权限（platform-admin 中间件），
-// 这里再用公钥验签并检查令牌里的权限，不只信任网关：模块/主题接口要求 modules 权限，数据备份接口要求 platform-settings 权限。
+// 这里再用公钥验签并检查令牌里的权限，不只信任网关：模块/主题接口要求 modules 权限，数据备份与平台更新接口要求 platform-settings 权限。
 func (s *server) routes(verifier *auth.Verifier) http.Handler {
 	api := http.NewServeMux()
 	api.Handle("GET /api/platform/installer/modules", requireModulesPerm(http.HandlerFunc(s.list)))
@@ -46,6 +47,11 @@ func (s *server) routes(verifier *auth.Verifier) http.Handler {
 		api.HandleFunc("GET /api/platform/installer/backups/{id}/download", requireAdminRole(s.downloadBackup))
 		api.HandleFunc("DELETE /api/platform/installer/backups/{id}", requireAdminRole(s.deleteBackup))
 		api.HandleFunc("POST /api/platform/installer/backups/restore", requireAdminRole(s.restoreBackup))
+	}
+	if s.updater != nil {
+		api.HandleFunc("GET /api/platform/installer/platform/info", requireAdminRole(s.platformInfo))
+		api.HandleFunc("GET /api/platform/installer/platform/update/status", requireAdminRole(s.platformUpdateStatus))
+		api.HandleFunc("POST /api/platform/installer/platform/update", requireAdminRole(s.startPlatformUpdate))
 	}
 	return verifier.Middleware(api)
 }

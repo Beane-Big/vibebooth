@@ -265,6 +265,42 @@ export type BackupList = {
   items: BackupRecord[];
 };
 
+export type PlatformServiceInfo = {
+  name: string;
+  image: string;
+  state: string;
+  status: string;
+};
+
+export type PlatformUpdateStatus = {
+  running: boolean;
+  phase?: "idle" | "pulling" | "restarting" | "done" | "error" | string;
+  message?: string;
+  targetVersion?: string;
+  error?: string;
+  log?: string;
+  startedAt?: string;
+  updatedAt?: string;
+  finishedAt?: string;
+};
+
+export type PlatformInfo = {
+  version: string;
+  commit?: string;
+  deployMode: "prebuilt" | "source" | "unknown";
+  canSelfUpdate: boolean;
+  currentTag?: string;
+  services: PlatformServiceInfo[];
+  latestVersion?: string;
+  releaseUrl?: string;
+  publishedAt?: string;
+  updateAvailable: boolean;
+  digestChanged?: boolean;
+  checkedAt?: string;
+  checkError?: string;
+  status: PlatformUpdateStatus;
+};
+
 // 活跃度统计（只有管理员能看），见 core/stats.go。app 是 portal（首页）、portal:<自带应用 id> 或模块 id；
 // name 只有已安装的模块才有，自带应用的名称由门户自己填，已卸载的模块显示 id。日期都按服务器设置的时区算。
 export type StatsDays = 7 | 30 | 90;
@@ -478,6 +514,14 @@ export const api = {
     form.append("password", password);
     return request<{ started: boolean }>("/api/platform/installer/backups/restore", { method: "POST", body: form });
   },
+
+  // 平台版本与一键更新（仅平台设置权限）
+  platformInfo: (check = false) =>
+    request<PlatformInfo>(`/api/platform/installer/platform/info${check ? "?check=1" : ""}`),
+  platformUpdateStatus: () =>
+    request<{ version: string; commit?: string; status: PlatformUpdateStatus }>("/api/platform/installer/platform/update/status"),
+  startPlatformUpdate: () =>
+    request<{ started: boolean }>("/api/platform/installer/platform/update", { method: "POST" }),
 
   // 主题：登录用户能列出全部主题；游客只会收到平台默认主题。安装和卸载要有“应用管理”权限。
   themes: () => request<ThemeInfo[]>("/api/platform/themes"),

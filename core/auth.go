@@ -379,9 +379,10 @@ func isAssetRequest(r *http.Request, path string) bool {
 	return strings.Contains(path, "/assets/")
 }
 
-func isBackupRequest(r *http.Request) bool {
+func isPlatformSettingsInstallerRequest(r *http.Request) bool {
 	path := r.Header.Get("X-Forwarded-Uri")
-	return strings.HasPrefix(path, "/api/platform/installer/backups")
+	return strings.HasPrefix(path, "/api/platform/installer/backups") ||
+		strings.HasPrefix(path, "/api/platform/installer/platform")
 }
 
 func (s *Server) handleVerifyAdmin(w http.ResponseWriter, r *http.Request) {
@@ -402,7 +403,7 @@ func (s *Server) handleVerifyAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 	requiredPerm := permModules
 	deniedMsg := "没有应用管理权限"
-	if isBackupRequest(r) {
+	if isPlatformSettingsInstallerRequest(r) {
 		requiredPerm = permPlatformSettings
 		deniedMsg = "没有平台设置权限"
 	}

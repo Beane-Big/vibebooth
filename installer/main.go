@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -31,8 +32,9 @@ func main() {
 		os.Exit(runCLI(in, os.Args[1:]))
 	}
 
+	backupsDir := env("BACKUPS_DIR", "/backups")
 	bm := newBackupManager(
-		env("BACKUPS_DIR", "/backups"),
+		backupsDir,
 		in.dir,
 		env("CORE_DATA_DIR", "/core-data"),
 		os.Getenv("DATABASE_URL"),
@@ -42,16 +44,18 @@ func main() {
 	go bm.StartScheduler(context.Background())
 	go in.StartHousekeeping(context.Background())
 
+	updater := newPlatformUpdater(backupsDir)
+
 	verifier := auth.NewVerifier(env("JWKS_URL", "http://core:8080/api/platform/.well-known/jwks.json"), "installer")
 	srv := &http.Server{
 		Addr:              ":8000",
-		Handler:           (&server{installer: in, backups: bm}).routes(verifier),
+		Handler:           (&server{installer: in, backups: bm, updater: updater}).routes(verifier),
 		ReadHeaderTimeout: 10 * time.Second,
 		// 带宽小的时候上传一个上 GB 的模块包要一个多小时，导入镜像、启动容器还要几分钟。
 		ReadTimeout:  2 * time.Hour,
 		WriteTimeout: 2*time.Hour + 15*time.Minute,
 	}
-	slog.Info("模块安装器已启动", "addr", srv.Addr)
+	slog.Info("模块安装器已启动", "addr", srv.Addr, "version", currentPlatformVersion())
 	if err := srv.ListenAndServe(); err != nil {
 		slog.Error("服务退出", "err", err)
 		os.Exit(1)
@@ -62,6 +66,14 @@ func runCLI(in *Installer, args []string) int {
 	ctx := context.Background()
 	var err error
 	switch {
+	case args[0] == "self-update-worker":
+		fs := flag.NewFlagSet("self-update-worker", flag.ContinueOnError)
+		project := fs.String("project", defaultComposeProject, "compose project name")
+		statePath := fs.String("state", "/backups/platform-update-status.json", "update status file path")
+		planB64 := fs.String("plan", "", "base64 encoded update plan")
+		if err = fs.Parse(args[1:]); err == nil {
+			err = RunUpdateWorker(ctx, *project, *statePath, *planB64)
+		}
 	case args[0] == "pack" && len(args) == 4:
 		err = modpkg.Pack(args[1], args[2], args[3])
 		if err == nil {
