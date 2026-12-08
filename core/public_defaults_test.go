@@ -34,10 +34,18 @@ func TestPublicAppDefaults(t *testing.T) {
 	}
 	g.Apps = nil
 	g.Menus = nil
+	// 登录可访问（signed-in）同样为已登录用户默认开放应用和普通页面，但不提升功能权限。
+	g.Scopes[m.ID] = appAccess{Scope: scopeSignedIn, Version: m.Version}
+	if !appAllowed(user, m, g) || !slices.Equal(menuIDs(menusFor(user, m, g)), []string{"home", "settings"}) {
+		t.Fatal("signed-in app and ordinary pages must default to enabled for logged-in users")
+	}
+	if len(permsFor(user, m, g)) != 0 || canOpenPage(m, menusFor(user, m, g), "/apps/demo/board/") {
+		t.Fatal("signed-in access must not grant capabilities or capability-bound pages")
+	}
 	for _, scope := range []appAccess{
 		{Scope: scopePublic, Version: "old-version"},
+		{Scope: scopeSignedIn, Version: "old-version"},
 		{Scope: scopeRestricted, Version: m.Version},
-		{Scope: scopeSignedIn, Version: m.Version},
 	} {
 		g.Scopes[m.ID] = scope
 		if appAllowed(user, m, g) || len(menusFor(user, m, g)) != 0 {
