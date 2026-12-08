@@ -106,7 +106,7 @@ func menusFor(user *User, m *Module, g grants) []manifest.Menu {
 	return grantedMenus(user, m, g)
 }
 
-// publicPageDefault 为当前版本已公开（public）或登录可访问（signed-in）的前端应用提供应用和普通页面的默认授权。
+// publicPageDefault 为当前版本已设为公开或登录可访问的前端应用提供应用和普通页面的默认授权。
 // 单独设置仍优先；功能权限及其绑定页面不在这里自动放开。
 func publicPageDefault(m *Module, g grants) bool {
 	return m != platformModule && canBrowseApp(m, g.Scopes[m.ID].forModule(m), true)

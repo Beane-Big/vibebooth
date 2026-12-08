@@ -12,36 +12,29 @@ import (
 	"github.com/Beane-Big/vibebooth/packages/manifest"
 )
 
-// TestPublicAppDefaults 验证公开应用给没有角色的新用户开放应用和普通页面，但不提升功能权限。
+// TestPublicAppDefaults 验证公开或登录可访问应用给没有角色的新用户开放应用和普通页面，但不提升功能权限。
 func TestPublicAppDefaults(t *testing.T) {
 	m := testModule(t)
 	user := &User{}
-	access := appAccess{Scope: scopePublic, Version: m.Version}
-	g := grants{Scopes: map[string]appAccess{m.ID: access}}
-	if !appAllowed(user, m, g) || !slices.Equal(menuIDs(menusFor(user, m, g)), []string{"home", "settings"}) {
-		t.Fatal("public app and ordinary pages must default to enabled")
+	for _, sc := range []string{scopePublic, scopeSignedIn} {
+		access := appAccess{Scope: sc, Version: m.Version}
+		g := grants{Scopes: map[string]appAccess{m.ID: access}}
+		if !appAllowed(user, m, g) || !slices.Equal(menuIDs(menusFor(user, m, g)), []string{"home", "settings"}) {
+			t.Fatalf("%s app and ordinary pages must default to enabled", sc)
+		}
+		if len(permsFor(user, m, g)) != 0 || canOpenPage(m, menusFor(user, m, g), "/apps/demo/board/") {
+			t.Fatalf("%s access must not grant capabilities or capability-bound pages", sc)
+		}
+		g.Menus = grantMap{m.ID: {"settings": false}}
+		if !slices.Equal(menuIDs(menusFor(user, m, g)), []string{"home"}) {
+			t.Fatalf("%s: explicit page denial must win", sc)
+		}
+		g.Apps = map[string]bool{m.ID: false}
+		if appAllowed(user, m, g) || len(menusFor(user, m, g)) != 0 {
+			t.Fatalf("%s: explicit app denial must win", sc)
+		}
 	}
-	if len(permsFor(user, m, g)) != 0 || canOpenPage(m, menusFor(user, m, g), "/apps/demo/board/") {
-		t.Fatal("public access must not grant capabilities or capability-bound pages")
-	}
-	g.Menus = grantMap{m.ID: {"settings": false}}
-	if !slices.Equal(menuIDs(menusFor(user, m, g)), []string{"home"}) {
-		t.Fatal("explicit page denial must win")
-	}
-	g.Apps = map[string]bool{m.ID: false}
-	if appAllowed(user, m, g) || len(menusFor(user, m, g)) != 0 {
-		t.Fatal("explicit app denial must win")
-	}
-	g.Apps = nil
-	g.Menus = nil
-	// 登录可访问（signed-in）同样为已登录用户默认开放应用和普通页面，但不提升功能权限。
-	g.Scopes[m.ID] = appAccess{Scope: scopeSignedIn, Version: m.Version}
-	if !appAllowed(user, m, g) || !slices.Equal(menuIDs(menusFor(user, m, g)), []string{"home", "settings"}) {
-		t.Fatal("signed-in app and ordinary pages must default to enabled for logged-in users")
-	}
-	if len(permsFor(user, m, g)) != 0 || canOpenPage(m, menusFor(user, m, g), "/apps/demo/board/") {
-		t.Fatal("signed-in access must not grant capabilities or capability-bound pages")
-	}
+	g := grants{Scopes: map[string]appAccess{}}
 	for _, scope := range []appAccess{
 		{Scope: scopePublic, Version: "old-version"},
 		{Scope: scopeSignedIn, Version: "old-version"},
@@ -49,7 +42,7 @@ func TestPublicAppDefaults(t *testing.T) {
 	} {
 		g.Scopes[m.ID] = scope
 		if appAllowed(user, m, g) || len(menusFor(user, m, g)) != 0 {
-			t.Fatalf("unexpected public default: %+v", scope)
+			t.Fatalf("unexpected default: %+v", scope)
 		}
 	}
 }
