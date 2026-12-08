@@ -1187,13 +1187,6 @@ function AboutPanel() {
         : `v${info.version}`
     : "-";
 
-  const deployModeLabel =
-    info?.deployMode === "prebuilt"
-      ? "预构建镜像"
-      : info?.deployMode === "source"
-        ? "源码构建"
-        : "未知";
-
   return (
     <Flex vertical gap={16} style={{ maxWidth: 720 }}>
       <Card
@@ -1235,17 +1228,6 @@ function AboutPanel() {
               <Space size={8} wrap>
                 <Typography.Text strong>{versionLabel}</Typography.Text>
                 {info?.commit && <Tag>{info.commit}</Tag>}
-                {info?.currentTag && info.deployMode === "prebuilt" && (
-                  <Tag color="default">{info.currentTag}</Tag>
-                )}
-              </Space>
-            </Descriptions.Item>
-            <Descriptions.Item label="部署方式">
-              <Space size={8}>
-                <span>{deployModeLabel}</span>
-                {info?.deployMode === "source" && (
-                  <Typography.Text type="secondary">请在服务器通过 git pull 与 docker compose 更新</Typography.Text>
-                )}
               </Space>
             </Descriptions.Item>
             {info?.checkedAt && (
@@ -1271,6 +1253,26 @@ function AboutPanel() {
               </Descriptions.Item>
             )}
           </Descriptions>
+
+          {info?.deployMode === "source" && (
+            <Alert
+              type="info"
+              showIcon
+              message="当前通过本地源码启动，暂不支持网页一键更新"
+              description={
+                <Flex vertical gap={6} style={{ marginTop: 4 }}>
+                  <Typography.Text type="secondary">请在部署机器的终端中执行以下命令更新：</Typography.Text>
+                  <Typography.Paragraph
+                    code
+                    copyable={{ text: "cd ~/vibebooth && git pull && docker compose up -d --build" }}
+                    style={{ marginBottom: 0 }}
+                  >
+                    cd ~/vibebooth && git pull && docker compose up -d --build
+                  </Typography.Paragraph>
+                </Flex>
+              }
+            />
+          )}
 
           {isUpdating && (
             <Alert
