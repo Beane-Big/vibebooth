@@ -13,6 +13,84 @@ type BuildDiagnosis struct {
 	CanPruneCache bool       `json:"canPruneCache,omitempty"`
 }
 
+type knownMirror struct {
+	arg   string
+	value string
+	hosts []string
+	label string
+}
+
+// knownMirrors 是构建器认识的常见下载源构建参数及国内镜像推荐值，用于构建失败诊断和日志提示。
+var knownMirrors = []knownMirror{
+	{
+		arg:   "GOPROXY",
+		value: "https://goproxy.cn,direct",
+		hosts: []string{"proxy.golang.org"},
+		label: "官方 Go 代理 proxy.golang.org",
+	},
+	{
+		arg:   "NPM_REGISTRY",
+		value: "https://registry.npmmirror.com",
+		hosts: []string{"registry.npmjs.org"},
+		label: "官方 npm 源 registry.npmjs.org",
+	},
+	{
+		arg:   "PIP_INDEX_URL",
+		value: "https://pypi.tuna.tsinghua.edu.cn/simple",
+		hosts: []string{"pypi.org", "files.pythonhosted.org"},
+		label: "官方 PyPI 源",
+	},
+	{
+		arg:   "HF_ENDPOINT",
+		value: "https://hf-mirror.com",
+		hosts: []string{"huggingface.co"},
+		label: "HuggingFace（huggingface.co）",
+	},
+	{
+		arg:   "APK_MIRROR",
+		value: "https://mirrors.aliyun.com/alpine",
+		hosts: []string{"dl-cdn.alpinelinux.org"},
+		label: "Alpine 官方源 dl-cdn.alpinelinux.org",
+	},
+	{
+		arg:   "SPACY_MODEL_URL",
+		value: "https://hf-mirror.com/spacy/en_core_web_sm/resolve/main/en_core_web_sm-any-py3-none-any.whl",
+		hosts: []string{"github.com/explosion/spacy-models"},
+		label: "GitHub 上的 spaCy 模型源",
+	},
+}
+
+func lookupKnownMirror(arg string) (knownMirror, bool) {
+	for _, m := range knownMirrors {
+		if m.arg == arg {
+			return m, true
+		}
+	}
+	return knownMirror{}, false
+}
+
+func scanLogNetwork(log string) (unset []string, matched map[string]bool, dockerHub, network bool) {
+	matched = map[string]bool{}
+	for line := range strings.Lines(log) {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "构建参数 "); ok {
+			if name, ok := strings.CutSuffix(name, unsetArg); ok && !slices.Contains(unset, name) {
+				unset = append(unset, name)
+			}
+		}
+		if !containsAny(line, networkErrors) {
+			continue
+		}
+		network = true
+		for _, m := range knownMirrors {
+			if containsAny(line, m.hosts) {
+				matched[m.arg] = true
+			}
+		}
+		dockerHub = dockerHub || strings.Contains(line, "docker.io")
+	}
+	return unset, matched, dockerHub, network
+}
+
 func diagnoseBuild(log string, settings Settings) *BuildDiagnosis {
 	if strings.TrimSpace(log) == "" {
 		return nil
@@ -31,23 +109,7 @@ func diagnoseBuild(log string, settings Settings) *BuildDiagnosis {
 		suggested = append(suggested, BuildArg{Name: name, Value: value})
 	}
 
-	var goProxy, npm, pip, dockerHub, network bool
-	var unset []string
-	for line := range strings.Lines(log) {
-		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "构建参数 "); ok {
-			if name, ok := strings.CutSuffix(name, unsetArg); ok && !slices.Contains(unset, name) {
-				unset = append(unset, name)
-			}
-		}
-		if !containsAny(line, networkErrors) {
-			continue
-		}
-		network = true
-		goProxy = goProxy || strings.Contains(line, "proxy.golang.org")
-		npm = npm || strings.Contains(line, "registry.npmjs.org")
-		pip = pip || strings.Contains(line, "pypi.org") || strings.Contains(line, "files.pythonhosted.org")
-		dockerHub = dockerHub || strings.Contains(line, "docker.io")
-	}
+	unset, matched, dockerHub, network := scanLogNetwork(log)
 
 	if strings.Contains(lower, "no space left on device") {
 		return &BuildDiagnosis{
@@ -64,39 +126,39 @@ func diagnoseBuild(log string, settings Settings) *BuildDiagnosis {
 	}
 
 	var hints []string
-	if goProxy {
-		addArg("GOPROXY", "https://goproxy.cn,direct")
-		if v := settings.Arg("GOPROXY"); v == "" {
-			hints = append(hints, "连不上官方 Go 代理 proxy.golang.org，建议配置 GOPROXY = https://goproxy.cn,direct。")
-		} else {
-			hints = append(hints, "已配置 GOPROXY = "+v+"，但仍在访问 proxy.golang.org，请检查 Dockerfile 是否声明了 ARG GOPROXY。")
+	for _, m := range knownMirrors {
+		if !matched[m.arg] {
+			continue
 		}
-	}
-	if npm {
-		addArg("NPM_REGISTRY", "https://registry.npmmirror.com")
-		if v := settings.Arg("NPM_REGISTRY"); v == "" {
-			hints = append(hints, "连不上官方 npm 源 registry.npmjs.org，建议配置 NPM_REGISTRY = https://registry.npmmirror.com。")
+		addArg(m.arg, m.value)
+		if v := settings.Arg(m.arg); v == "" {
+			hints = append(hints, "连不上"+m.label+"，建议配置 "+m.arg+" = "+m.value+"。")
+		} else if slices.Contains(unset, m.arg) {
+			hints = append(hints, "构建器设置已配置 "+m.arg+" = "+v+"，点击“重新构建”即可生效。")
 		} else {
-			hints = append(hints, "已配置 NPM_REGISTRY = "+v+"，但仍在访问 registry.npmjs.org，请检查 Dockerfile 是否声明了 ARG NPM_REGISTRY。")
-		}
-	}
-	if pip {
-		addArg("PIP_INDEX_URL", "https://pypi.tuna.tsinghua.edu.cn/simple")
-		if v := settings.Arg("PIP_INDEX_URL"); v == "" {
-			hints = append(hints, "连不上官方 PyPI 源，建议配置 PIP_INDEX_URL = https://pypi.tuna.tsinghua.edu.cn/simple。")
-		} else {
-			hints = append(hints, "已配置 PIP_INDEX_URL = "+v+"，请检查 Dockerfile 是否声明了 ARG PIP_INDEX_URL。")
+			hints = append(hints, "已配置 "+m.arg+" = "+v+"，但仍在访问"+m.label+"，请检查 Dockerfile 是否声明了 ARG "+m.arg+"。")
 		}
 	}
 	if network && !dockerHub {
-		var others []string
+		var knownSpecs, unknownArgs []string
 		for _, name := range unset {
-			if name != "GOPROXY" && name != "NPM_REGISTRY" && name != "PIP_INDEX_URL" {
-				others = append(others, name)
+			if matched[name] || settings.Arg(name) != "" {
+				continue
+			}
+			if m, ok := lookupKnownMirror(name); ok {
+				knownSpecs = append(knownSpecs, m.arg+" = "+m.value)
+				if len(matched) == 0 {
+					addArg(m.arg, m.value)
+				}
+			} else {
+				unknownArgs = append(unknownArgs, name)
 			}
 		}
-		if len(others) > 0 {
-			hints = append(hints, "Dockerfile 还声明了未配置的构建参数："+strings.Join(others, "、")+"，可在构建器设置中补充镜像源。")
+		if len(knownSpecs) > 0 {
+			hints = append(hints, "Dockerfile 还声明了未配置的构建参数，可按需设置："+strings.Join(knownSpecs, "；")+"。")
+		}
+		if len(unknownArgs) > 0 {
+			hints = append(hints, "Dockerfile 还声明了未配置的构建参数："+strings.Join(unknownArgs, "、")+"，可在构建器设置中补充镜像源。")
 		}
 	}
 	if dockerHub {

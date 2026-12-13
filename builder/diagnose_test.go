@@ -27,6 +27,39 @@ func TestDiagnoseBuild(t *testing.T) {
 		t.Fatalf("unexpected pip mirror diagnosis: %+v", diag)
 	}
 
+	ttsLog := "构建参数 PIP_INDEX_URL" + unsetArg + "\n" +
+		"构建参数 HF_ENDPOINT" + unsetArg + "\n" +
+		"构建参数 SPACY_MODEL_URL" + unsetArg + "\n" +
+		"#10 601.329 下载失败（试了 8 次）：https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model.onnx：<urlopen error [Errno 101] Network is unreachable>\n"
+	diag = diagnoseBuild(ttsLog, Settings{})
+	if diag == nil || diag.Category != "mirror" {
+		t.Fatalf("unexpected hf mirror diagnosis: %+v", diag)
+	}
+	if len(diag.SuggestedArgs) != 1 || diag.SuggestedArgs[0].Name != "HF_ENDPOINT" || diag.SuggestedArgs[0].Value != "https://hf-mirror.com" {
+		t.Fatalf("unexpected hf suggested args: %+v", diag.SuggestedArgs)
+	}
+	for _, want := range []string{"HF_ENDPOINT = https://hf-mirror.com", "PIP_INDEX_URL = https://pypi.tuna.tsinghua.edu.cn/simple", "SPACY_MODEL_URL = https://hf-mirror.com/spacy/en_core_web_sm/resolve/main/en_core_web_sm-any-py3-none-any.whl"} {
+		if !strings.Contains(diag.Summary, want) {
+			t.Fatalf("tts summary %q missing %q", diag.Summary, want)
+		}
+	}
+
+	// 配置完 HF_ENDPOINT 后再次查看同一条失败记录，应提示重新构建而不是报 Dockerfile 缺少 ARG。
+	diagConfigured := diagnoseBuild(ttsLog, Settings{BuildArgs: []BuildArg{{"HF_ENDPOINT", "https://hf-mirror.com"}}})
+	if diagConfigured == nil || len(diagConfigured.SuggestedArgs) != 0 || !strings.Contains(diagConfigured.Summary, "重新构建") {
+		t.Fatalf("unexpected post-config diagnosis: %+v", diagConfigured)
+	}
+
+	diag = diagnoseBuild("ERROR: https://dl-cdn.alpinelinux.org/alpine/v3.21/main: temporary error (try again later)", Settings{})
+	if diag == nil || len(diag.SuggestedArgs) != 1 || diag.SuggestedArgs[0].Name != "APK_MIRROR" {
+		t.Fatalf("unexpected apk mirror diagnosis: %+v", diag)
+	}
+
+	diag = diagnoseBuild("下载失败（试了 8 次）：https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl：<urlopen error timed out>", Settings{})
+	if diag == nil || len(diag.SuggestedArgs) != 1 || diag.SuggestedArgs[0].Name != "SPACY_MODEL_URL" {
+		t.Fatalf("unexpected spacy mirror diagnosis: %+v", diag)
+	}
+
 	diag = diagnoseBuild("write /var/lib/docker: no space left on device", Settings{})
 	if diag == nil || diag.Category != "disk" || !diag.CanPruneCache {
 		t.Fatalf("unexpected disk diagnosis: %+v", diag)

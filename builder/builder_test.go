@@ -342,7 +342,9 @@ func TestMirrorHint(t *testing.T) {
 	}{
 		{"Go 代理没设置", goLog, Settings{}, []string{"goproxy.cn"}},
 		{"Go 代理设置了", goLog, Settings{BuildArgs: []BuildArg{{"GOPROXY", "https://goproxy.cn,direct"}}}, []string{"ARG GOPROXY"}},
-		{"别的源没设置", "构建参数 HF_ENDPOINT" + unsetArg + "\nurlopen error [Errno 110] Connection timed out ETIMEDOUT\n", Settings{}, []string{"HF_ENDPOINT"}},
+		{"别的源没设置", "构建参数 HF_ENDPOINT" + unsetArg + "\nurlopen error [Errno 110] Connection timed out ETIMEDOUT\n", Settings{}, []string{"HF_ENDPOINT", "https://hf-mirror.com"}},
+		{"HuggingFace 没设置", "构建参数 PIP_INDEX_URL" + unsetArg + "\n构建参数 HF_ENDPOINT" + unsetArg + "\n下载失败（试了 8 次）：https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model.onnx：<urlopen error [Errno 101] Network is unreachable>\n", Settings{}, []string{"HF_ENDPOINT = https://hf-mirror.com", "PIP_INDEX_URL = https://pypi.tuna.tsinghua.edu.cn/simple"}},
+		{"未知构建参数没设置", "构建参数 CUSTOM_MIRROR" + unsetArg + "\nurlopen error [Errno 110] Connection timed out ETIMEDOUT\n", Settings{}, []string{"CUSTOM_MIRROR"}},
 		{"npm 镜像源没设置", npmLog, Settings{}, []string{"registry.npmmirror.com"}},
 		{"Docker Hub", hubLog, Settings{}, []string{"registry-mirrors"}},
 		{"几种一起", goLog + npmLog, Settings{}, []string{"goproxy.cn", "registry.npmmirror.com"}},

@@ -152,7 +152,10 @@ export default function Settings({ onBack }: { onBack: () => void }) {
                 声明了的参数传过去，没填的用 Dockerfile
                 里的默认值；构建日志里会列出每个参数传了什么。应用需要哪些参数看应用的说明，常见的有{" "}
                 <code>NPM_REGISTRY</code>（如 https://registry.npmmirror.com）、
-                <code>GOPROXY</code>（如 https://goproxy.cn,direct）。
+                <code>GOPROXY</code>（如 https://goproxy.cn,direct）、
+                <code>PIP_INDEX_URL</code>（如 https://pypi.tuna.tsinghua.edu.cn/simple）、
+                <code>HF_ENDPOINT</code>（如 https://hf-mirror.com）、
+                <code>APK_MIRROR</code>（如 https://mirrors.aliyun.com/alpine）。
               </Typography.Text>
               {form.buildArgs.map((a, i) => (
                 <div className="arg-row" key={i}>

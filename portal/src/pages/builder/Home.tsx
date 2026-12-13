@@ -1162,7 +1162,7 @@ function BuildLog({ id, onFinish }: { id: number; onFinish: () => void }) {
         }
       }
       await api.saveSettings({ ...current, buildArgs: merged });
-      message.success("已配置国内镜像源，重新上传源码包即可构建");
+      message.success("已配置国内镜像源，点击“重新构建”或重新上传源码包即可");
       reloadDetail();
     } catch (err) {
       message.error(err instanceof Error ? err.message : "配置失败");

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -283,7 +282,8 @@ func dockerfileArgs(dockerfile string) []string {
 // 日志里出现这些字样，说明是网络连不上，不是代码的问题。
 var networkErrors = []string{"i/o timeout", "dial tcp", "no such host", "connection reset", "connection refused",
 	"TLS handshake timeout", "ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN", "ENOTFOUND",
-	"timed out", "Network is unreachable", "Temporary failure in name resolution", "Failed to establish a new connection"}
+	"timed out", "Network is unreachable", "Temporary failure in name resolution", "Failed to establish a new connection",
+	"Could not resolve host", "temporary error (try again later)"}
 
 // mirrorHint 读这次构建的日志，判断失败是不是因为连不上官方源，是的话返回该怎么处理；判断不出来返回空。
 func (b *builder) mirrorHint(ctx context.Context, id int64) string {
@@ -296,46 +296,38 @@ func (b *builder) mirrorHint(ctx context.Context, id int64) string {
 }
 
 func mirrorHint(log string, settings Settings) string {
-	var goProxy, npm, dockerHub, network bool
-	var unset []string
-	for line := range strings.Lines(log) {
-		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "构建参数 "); ok {
-			if name, ok := strings.CutSuffix(name, unsetArg); ok && !slices.Contains(unset, name) {
-				unset = append(unset, name)
-			}
-		}
-		if !containsAny(line, networkErrors) {
-			continue
-		}
-		network = true
-		goProxy = goProxy || strings.Contains(line, "proxy.golang.org")
-		npm = npm || strings.Contains(line, "registry.npmjs.org")
-		dockerHub = dockerHub || strings.Contains(line, "docker.io")
-	}
+	unset, matched, dockerHub, network := scanLogNetwork(log)
 	const where = "请管理员点构建器顶栏右侧的“设置”"
 	var hints []string
-	switch goProxy, v := goProxy, settings.Arg("GOPROXY"); {
-	case goProxy && v == "":
-		hints = append(hints, "连不上官方 Go 代理 proxy.golang.org，构建器还没设置构建参数 GOPROXY。"+where+"加一个构建参数 GOPROXY = https://goproxy.cn,direct，保存后重新上传。")
-	case goProxy:
-		hints = append(hints, "构建器已经设置了 GOPROXY = "+v+"，日志里却还在连 proxy.golang.org。检查 Dockerfile 有没有用 ARG GOPROXY 接收，以及代理地址里是不是还带着 proxy.golang.org。")
+	for _, m := range knownMirrors {
+		if !matched[m.arg] {
+			continue
+		}
+		if v := settings.Arg(m.arg); v == "" {
+			hints = append(hints, "连不上"+m.label+"，构建器还没设置构建参数 "+m.arg+"。"+where+"加一个构建参数 "+m.arg+" = "+m.value+"，保存后重新构建。")
+		} else if m.arg == "GOPROXY" {
+			hints = append(hints, "构建器已经设置了 GOPROXY = "+v+"，日志里却还在连 proxy.golang.org。检查 Dockerfile 有没有用 ARG GOPROXY 接收，以及代理地址里是不是还带着 proxy.golang.org。")
+		} else {
+			hints = append(hints, "构建器已经设置了 "+m.arg+" = "+v+"，日志里却还在连"+m.label+"。检查 Dockerfile 有没有用 ARG "+m.arg+" 接收。")
+		}
 	}
-	switch npm, v := npm, settings.Arg("NPM_REGISTRY"); {
-	case npm && v == "":
-		hints = append(hints, "连不上官方 npm 源 registry.npmjs.org，构建器还没设置构建参数 NPM_REGISTRY。"+where+"加一个构建参数 NPM_REGISTRY = https://registry.npmmirror.com，保存后重新上传。")
-	case npm:
-		hints = append(hints, "构建器已经设置了 NPM_REGISTRY = "+v+"，日志里却还在连 registry.npmjs.org。检查 Dockerfile 有没有用 ARG NPM_REGISTRY 接收。")
-	}
-	// 别的下载源构建器不认识，只能根据模块声明了、但没设置的参数提醒一下。
 	if network && !dockerHub {
-		var others []string
+		var knownSpecs, unknownArgs []string
 		for _, name := range unset {
-			if name != "GOPROXY" && name != "NPM_REGISTRY" {
-				others = append(others, name)
+			if matched[name] || settings.Arg(name) != "" {
+				continue
+			}
+			if m, ok := lookupKnownMirror(name); ok {
+				knownSpecs = append(knownSpecs, m.arg+" = "+m.value)
+			} else {
+				unknownArgs = append(unknownArgs, name)
 			}
 		}
-		if len(others) > 0 {
-			hints = append(hints, "这个应用的 Dockerfile 还声明了构建参数 "+strings.Join(others, "、")+"，构建器没设置，用的是 Dockerfile 里的默认下载源。如果日志里连不上的是这些源，"+where+"按应用的说明加上这些构建参数（通常填国内镜像地址），保存后重新上传。")
+		if len(knownSpecs) > 0 {
+			hints = append(hints, "这个应用的 Dockerfile 还声明了未设置的构建参数，"+where+"按需添加："+strings.Join(knownSpecs, "；")+"，保存后重新构建。")
+		}
+		if len(unknownArgs) > 0 {
+			hints = append(hints, "这个应用的 Dockerfile 还声明了构建参数 "+strings.Join(unknownArgs, "、")+"，构建器没设置，用的是 Dockerfile 里的默认下载源。如果日志里连不上的是这些源，"+where+"按应用的说明加上这些构建参数（通常填国内镜像地址），保存后重新构建。")
 		}
 	}
 	if dockerHub {
