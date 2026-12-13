@@ -2,13 +2,25 @@
 /* 组件样式由 Ant Design 提供，这里只放全局和少量布局样式。颜色变量由 theme.tsx 按当前外观写到 :root 上。 */
 * { box-sizing: border-box; }
 
+html,
+body {
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", "Microsoft YaHei", sans-serif);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
 body {
   margin: 0;
   background: var(--bg, #f5f5f7);
+  color: var(--text, #1d1d1f);
 }
 
 @media (prefers-color-scheme: dark) {
-  body { background: var(--bg, #161618); }
+  body {
+    background: var(--bg, #000000);
+    color: var(--text, #f5f5f7);
+  }
 }
 
 /* 视口高度：现代浏览器用 100dvh（随 iOS Safari 底部地址栏收放动态调整）；
@@ -70,8 +82,8 @@ body {
   .person-avatar-ex { transform: translateY(-0.1em); }
 }
 
-/* Fluent 的卡片：没有边框，靠轻阴影和底色区分；标题下不加分隔线。 */
-.ant-card { border: 0 !important; box-shadow: var(--shadow); }
+/* Apple HIG 卡片：1px 极细边框 + 克制阴影，标题下保持轻量留白。 */
+.ant-card { border: 1px solid var(--border); box-shadow: var(--shadow); }
 .ant-card-head { border-bottom: 0 !important; min-height: 48px; }
 .ant-card-head + .ant-card-body { padding-top: 4px; }
 
@@ -220,7 +232,7 @@ html.vb-has-bg .ant-layout { background: transparent !important; }
 .login-confirm .ant-modal-confirm-content { margin-top: 12px; color: var(--muted); font-size: 15px; }
 .login-confirm .ant-modal-confirm-btns { margin-top: 28px; display: flex; gap: 10px; justify-content: flex-end; }
 .login-confirm .ant-modal-confirm-btns .ant-btn { min-height: 42px; padding-inline: 20px; margin-inline-start: 0; border-radius: 999px; }
-html.vb-default-theme .app-tabbar .ant-tabs-tab { border-radius: 12px !important; }
+html.vb-default-theme .app-tabbar .ant-tabs-tab { border-radius: 8px !important; }
 @media (max-width: 575px) {
   .login-confirm .ant-modal-content { padding: 24px; }
 }
@@ -346,14 +358,14 @@ html.vb-default-theme .app-tabbar .ant-tabs-tab { border-radius: 12px !important
   min-width: min(400px, 100%);
   padding: 36px 40px;
   border-radius: 24px;
-  border: 2px dashed var(--accent, #1677ff);
+  border: 2px dashed var(--accent, #0071e3);
   background: color-mix(in srgb, var(--surface, #fff) 92%, transparent);
   box-shadow: var(--float-shadow, 0 18px 48px rgba(0, 0, 0, 0.14));
   animation: vb-drop-scale 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .vb-drop-icon {
   font-size: 44px;
-  color: var(--accent, #1677ff);
+  color: var(--accent, #0071e3);
 }
 .vb-drop-title {
   font-size: 16px;
@@ -528,13 +540,13 @@ html.vb-default-theme .app-tabbar .ant-tabs-tab { border-radius: 12px !important
   transition: background 0.12s ease;
 }
 .vb-context-menu-item:hover {
-  background: color-mix(in srgb, var(--accent, #1677ff) 12%, transparent);
+  background: color-mix(in srgb, var(--accent, #0071e3) 12%, transparent);
 }
 .vb-context-menu-item.is-danger {
-  color: #ff4d4f;
+  color: var(--danger, #d70015);
 }
 .vb-context-menu-item.is-danger:hover {
-  background: rgba(255, 77, 79, 0.12);
+  background: color-mix(in srgb, var(--danger, #d70015) 12%, transparent);
 }
 .vb-context-menu-sep {
   height: 1px;
@@ -701,3 +713,14 @@ html.vb-default-theme .app-tabbar .ant-tabs-tab { border-radius: 12px !important
 
 
 
+
+/* 移动端红线：输入控件 >= 16px，避免 iOS Safari 聚焦自动放大。 */
+@media (max-width: 768px) {
+  input,
+  textarea,
+  select,
+  .ant-input,
+  .ant-select-selection-search-input {
+    font-size: 16px !important;
+  }
+}

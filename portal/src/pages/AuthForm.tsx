@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Checkbox, ConfigProvider, Form, Input, Progress, theme, type InputProps } from "antd";
+import { Alert, Button, Checkbox, Form, Input, Progress, type InputProps } from "antd";
 import { CheckOutlined, EyeInvisibleOutlined, EyeOutlined } from "@ant-design/icons";
 import liquidBg from "../assets/liquid-bg.jpg";
 import { api, ApiError, type Me } from "../api";
@@ -114,7 +114,7 @@ function AuthForm({ onLogin }: { onLogin: (user: Me) => void }) {
             </Form.Item>
             {mode === "register" && (
               <>
-                <Progress aria-label="密码强度" percent={strength * 100 / 3} showInfo={false} strokeColor="#535b9f" />
+                <Progress aria-label="密码强度" percent={strength * 100 / 3} showInfo={false} strokeColor="var(--accent, #0071e3)" />
                 <Form.Item name="confirm" label="确认密码" dependencies={["password"]} rules={confirmRules}>
                   <PasswordField size="large" autoComplete="new-password" />
                 </Form.Item>
@@ -154,9 +154,5 @@ function AuthForm({ onLogin }: { onLogin: (user: Me) => void }) {
 }
 
 export default function Login(props: { onLogin: (user: Me) => void }) {
-  return (
-    <ConfigProvider theme={{ algorithm: theme.defaultAlgorithm, token: { colorPrimary: "#245ed0", colorText: "#18233a", borderRadius: 16, colorBorder: "#aac0dc" } }}>
-      <AuthForm {...props} />
-    </ConfigProvider>
-  );
+  return <AuthForm {...props} />;
 }

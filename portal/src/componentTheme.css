@@ -1,4 +1,8 @@
-/* 玻璃效果：卡片、顶栏和弹出层的底色由 theme.tsx 改成半透明，这里模糊后面的背景，上沿加一道亮边，像 iOS 的毛玻璃。 */
+/* ==========================================================================
+   Vibebooth 门户组件表面与材质规则（Apple HIG 弱主题化默认 + 毛玻璃扩展）
+   ========================================================================== */
+
+/* 玻璃效果：主题包声明 glass 或默认主题开启平台壁纸时启用，卡片、顶栏与弹出层呈现克制毛玻璃。 */
 html.vb-glass .ant-card,
 html.vb-glass .topbar,
 html.vb-glass .vb-popup,
@@ -7,45 +11,100 @@ html.vb-glass .ant-select-dropdown,
 html.vb-glass .ant-modal-content,
 html.vb-glass .ant-popover-inner,
 html.vb-glass .ant-message-notice-content {
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(180%);
-  backdrop-filter: blur(var(--glass-blur)) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(180%);
+  backdrop-filter: blur(var(--glass-blur, 20px)) saturate(180%);
 }
-html.vb-glass .ant-card, html.vb-glass .topbar { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), var(--shadow); }
-html.vb-glass .ant-message-notice-content { border: 1px solid var(--border); }
+html.vb-glass .ant-card,
+html.vb-glass .topbar {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), var(--shadow);
+}
+html.dark.vb-glass .ant-card,
+html.dark.vb-glass .topbar {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--shadow);
+}
+html.vb-glass .ant-message-notice-content {
+  border: 1px solid var(--border);
+}
 
-/* 默认皮肤与认证页共享轻玻璃层级，主题包继续由自身参数控制。 */
-html.vb-default-theme .ant-card {
-  border: 1px solid color-mix(in srgb, var(--surface) 82%, var(--border)) !important;
-}
+/* 默认弱主题（Apple HIG）：实色中性表面、1px 细边框、无厚重渐变与霓虹阴影。 */
 html.vb-default-theme .topbar {
-  border-bottom: 1px solid color-mix(in srgb, var(--surface) 72%, var(--border));
+  border-bottom: 1px solid var(--border);
+  box-shadow: none;
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
 }
-html.vb-default-theme .ant-btn-primary:not(:disabled):not(.ant-btn-dangerous) {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 82%, white), var(--accent));
-  border-color: var(--accent);
-  box-shadow: inset 0 1px 0 #ffffff38, 0 5px 14px -8px var(--accent);
+
+html.vb-default-theme .ant-card {
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  transition: transform 0.2s cubic-bezier(0.25, 0.1, 0.25, 1),
+    box-shadow 0.2s cubic-bezier(0.25, 0.1, 0.25, 1),
+    border-color 0.2s cubic-bezier(0.25, 0.1, 0.25, 1);
 }
-html.vb-default-theme .ant-btn-primary:not(:disabled):not(.ant-btn-dangerous):hover { filter: brightness(1.07); }
-html.vb-default-theme .ant-btn-default,
-html.vb-default-theme .ant-input-outlined,
-html.vb-default-theme .ant-input-affix-wrapper,
-html.vb-default-theme .ant-select-selector {
-  background: color-mix(in srgb, var(--surface) 76%, transparent);
+
+html.vb-default-theme .ant-card-hoverable:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: var(--float-shadow);
 }
+
+html.vb-default-theme .ant-btn {
+  transition: background-color 0.16s cubic-bezier(0.25, 0.1, 0.25, 1),
+    border-color 0.16s cubic-bezier(0.25, 0.1, 0.25, 1),
+    transform 0.12s cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+html.vb-default-theme .ant-btn:not(:disabled):active {
+  transform: scale(0.985);
+}
+
 html.vb-default-theme .ant-modal-mask {
-  background: #18233a33;
-  backdrop-filter: blur(6px);
+  background: rgba(0, 0, 0, 0.32);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
+
+html.dark.vb-default-theme .ant-modal-mask {
+  background: rgba(0, 0, 0, 0.56);
+}
+
 html.vb-default-theme .ant-modal-content,
-html.vb-default-theme .ant-message-notice-content {
-  border: 1px solid color-mix(in srgb, var(--surface) 80%, var(--border));
+html.vb-default-theme .ant-message-notice-content,
+html.vb-default-theme .ant-dropdown-menu,
+html.vb-default-theme .ant-select-dropdown,
+html.vb-default-theme .ant-popover-inner {
+  border: 1px solid var(--border);
 }
+
 html.vb-default-theme .ant-modal-content {
-  box-shadow: inset 0 1px 0 #ffffff88, 0 24px 72px -20px #23335655;
+  box-shadow: var(--popup-shadow);
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  html.vb-default-theme .ant-modal-content,
-  html.vb-default-theme .ant-message-notice-content,
-  html.vb-default-theme .ant-card { background: var(--bg); backdrop-filter: none; }
+  html.vb-glass .ant-card,
+  html.vb-glass .topbar,
+  html.vb-glass .vb-popup,
+  html.vb-glass .ant-modal-content,
+  html.vb-glass .ant-message-notice-content,
+  html.vb-default-theme .topbar,
+  html.vb-default-theme .ant-modal-mask {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  html.vb-glass .ant-card,
+  html.vb-glass .ant-modal-content,
+  html.vb-glass .ant-message-notice-content {
+    background: var(--surface-elevated, var(--surface));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.vb-default-theme .ant-card,
+  html.vb-default-theme .ant-btn {
+    transition: none;
+  }
+  html.vb-default-theme .ant-card-hoverable:hover,
+  html.vb-default-theme .ant-btn:not(:disabled):active {
+    transform: none;
+  }
 }

@@ -23,4 +23,4 @@
   .builder-page .arg-row { grid-template-columns: minmax(0, 1fr) auto; }
   .builder-page .arg-row > :first-child { grid-column: 1 / -1; }
 }
-.builder-page pre.log { margin: 0; padding: 12px; max-height: 480px; overflow: auto; background: var(--bg, #edf2fb); color: var(--text, #18233a); border-radius: 10px; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+.builder-page pre.log { margin: 0; padding: 12px; max-height: 480px; overflow: auto; background: var(--bg, #f5f5f7); color: var(--text, #1d1d1f); border: 1px solid var(--border); border-radius: 10px; font-size: 12px; white-space: pre-wrap; word-break: break-all; }

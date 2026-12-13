@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { App as AntApp, ConfigProvider, theme as antTheme, type ThemeConfig } from "antd";
 import zhCN from "antd/locale/zh_CN";
+import { APPLE_EXTENDED, APPLE_FONT_STACK, APPLE_SHARED_TOKEN, DEFAULT_WALLPAPER_GLASS, applePalette } from "./tokens";
 
 // 外观模式：浅色、深色、跟随系统。选择记在浏览器里，换设备要重新选。
 export type ThemeMode = "light" | "dark" | "system";
@@ -12,45 +13,9 @@ export type Skin = "classic" | "tiles" | `theme:${string}`;
 // themeID 返回皮肤对应的主题包 id，内置皮肤返回空。
 export const themeID = (skin: Skin) => (skin.startsWith("theme:") ? skin.slice("theme:".length) : "");
 
-// 默认主题沿用认证页的蓝色、粉彩背景和柔和玻璃层次。
+// 默认主题遵循 Apple HIG 弱主题化规范（中性灰阶、8pt 网格、1px 细边框、WCAG AA 对比度）。
 // 主题包可以通过 ThemeDefinition.tokens 覆盖。
-const palette = {
-  light: {
-    colorPrimary: "#245ed0",
-    colorError: "#c50f1f",
-    colorSuccess: "#22c55e",
-    colorWarning: "#bc4b09",
-    colorText: "#18233a",
-    colorTextSecondary: "#52617a",
-    colorBgLayout: "#edf2fb",
-    colorBgContainer: "#ffffff",
-    colorBorder: "#c3d0e4",
-    colorBorderSecondary: "#dce5f2",
-    // 卡片与弹出层用柔和阴影和顶部高光区分层级。
-    cardShadow: "inset 0 1px 0 rgba(255,255,255,0.85), 0 12px 32px -16px rgba(51,69,113,0.24)",
-    popupShadow: "inset 0 1px 0 rgba(255,255,255,0.9), 0 24px 72px -20px rgba(35,51,86,0.3)",
-    // 彩色方块皮肤里悬浮顶栏的阴影，比卡片的更柔更散。
-    floatShadow: "0 10px 30px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.06)",
-    // 保留主题包可覆盖的输入框边框色。
-    inputBottom: "#c3d0e4",
-  },
-  dark: {
-    colorPrimary: "#479ef5",
-    colorError: "#dc626d",
-    colorSuccess: "#4ade80",
-    colorWarning: "#fa9e5e",
-    colorText: "#edf3ff",
-    colorTextSecondary: "#b0bfd6",
-    colorBgLayout: "#121b2d",
-    colorBgContainer: "#202c42",
-    colorBorder: "#50617e",
-    colorBorderSecondary: "#354560",
-    cardShadow: "0 0 2px rgba(0,0,0,0.24), 0 2px 4px rgba(0,0,0,0.28)",
-    popupShadow: "0 0 2px rgba(0,0,0,0.24), 0 8px 16px rgba(0,0,0,0.28)",
-    floatShadow: "0 10px 30px rgba(0,0,0,0.4), 0 1px 3px rgba(0,0,0,0.3)",
-    inputBottom: "#50617e",
-  },
-};
+const palette = applePalette;
 
 export type Palette = typeof palette.light;
 
@@ -101,14 +66,16 @@ function translucent(color: string, alpha: number) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function themeConfig(p: Palette, dark: boolean, o?: ThemeOverrides): ThemeConfig {
+function themeConfig(p: Palette, dark: boolean, o?: ThemeOverrides, hasWallpaper = false): ThemeConfig {
   const { cardShadow, popupShadow, floatShadow: _f, inputBottom: _, ...colors } = p;
   const base = baseConfig(colors, cardShadow, popupShadow, dark);
-  const glass = glassOf(o);
+  // 主题包声明了 glass，或默认主题在用户开启平台壁纸时，自动启用轻磨砂表面以保证文字可读。
+  const glass = glassOf(o) ?? (o === defaultOverrides && hasWallpaper ? DEFAULT_WALLPAPER_GLASS : null);
   if (glass) {
     const surface = translucent(colors.colorBgContainer, glass.opacity);
+    const elevatedBase = dark ? APPLE_EXTENDED.dark.colorBgElevated : colors.colorBgContainer;
     // 弹出层（下拉菜单、弹窗）比卡片不透明一些，叠在内容上也看得清字。
-    const elevated = translucent(colors.colorBgContainer, Math.min(1, glass.opacity + 0.2));
+    const elevated = translucent(elevatedBase, Math.min(1, glass.opacity + 0.16));
     base.token = { ...base.token, colorBgContainer: surface, colorBgElevated: elevated };
     base.components = { ...base.components, Layout: { ...base.components!.Layout, headerBg: surface } };
   }
@@ -122,47 +89,67 @@ function themeConfig(p: Palette, dark: boolean, o?: ThemeOverrides): ThemeConfig
 type Colors = Omit<Palette, "cardShadow" | "popupShadow" | "floatShadow" | "inputBottom">;
 
 function baseConfig(colors: Colors, cardShadow: string, popupShadow: string, dark: boolean): ThemeConfig {
+  const ext = dark ? APPLE_EXTENDED.dark : APPLE_EXTENDED.light;
   return {
     algorithm: dark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
     token: {
+      ...APPLE_SHARED_TOKEN,
       ...colors,
-      // 与认证页共享柔和圆角，卡片和弹框使用更大的容器圆角。
-      borderRadius: 14,
-      borderRadiusSM: 10,
-      borderRadiusLG: 24,
-      controlHeight: 40,
-      controlHeightSM: 32,
-      controlHeightLG: 48,
-      fontSize: 14,
-      fontFamily: '"Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif',
+      colorBgElevated: ext.colorBgElevated,
+      colorTextTertiary: ext.colorTextTertiary,
+      colorLink: ext.colorLink,
+      colorLinkHover: ext.colorLinkHover,
+      colorLinkActive: ext.colorLinkActive,
       boxShadowSecondary: popupShadow,
       boxShadowTertiary: cardShadow,
-      wireframe: false,
     },
     components: {
-      Layout: { headerBg: colors.colorBgContainer, headerPadding: "0 16px", headerHeight: 56 },
-      // 选中的导航项：文字加粗、下面一条 3px 的品牌色短线，和 Fluent 的 TabList 一样。
+      Layout: { headerBg: ext.headerBg, headerPadding: "0 16px", headerHeight: 56 },
       Menu: {
         horizontalItemSelectedColor: colors.colorText,
         itemSelectedColor: colors.colorText,
-        activeBarHeight: 3,
-        horizontalLineHeight: "53px",
+        itemBorderRadius: 8,
+        activeBarHeight: 2,
+        horizontalLineHeight: "54px",
       },
-      Button: { fontWeight: 600, primaryShadow: "none", defaultShadow: "none", dangerShadow: "none" },
-      Card: { headerFontSize: 16 },
+      Button: {
+        fontWeight: 500,
+        borderRadius: 10,
+        primaryShadow: "none",
+        defaultShadow: "none",
+        dangerShadow: "none",
+      },
+      Card: {
+        headerFontSize: 16,
+        borderRadiusLG: 16,
+        paddingLG: 20,
+      },
+      Input: {
+        borderRadius: 10,
+        activeShadow: `0 0 0 3px ${ext.accentSoft}`,
+      },
+      Select: {
+        borderRadius: 10,
+      },
+      Modal: {
+        borderRadiusLG: 16,
+      },
+      Table: {
+        borderRadiusLG: 12,
+        headerBg: ext.tableHeaderBg,
+      },
+      Segmented: {
+        trackBg: ext.segmentedTrackBg,
+        itemSelectedBg: ext.segmentedSelectedBg,
+      },
       Message: { contentPadding: "10px 16px" },
       Tag: { defaultBg: "transparent" },
     },
   };
 }
 
-const defaultOverrides: ThemeOverrides = {
-  glass: { blur: 28, opacity: 0.76 },
-  background: {
-    light: "radial-gradient(ellipse at 6% 0%, #fbe5dd99, transparent 48%), radial-gradient(ellipse at 96% 14%, #dce8fcbb, transparent 55%), radial-gradient(ellipse at 50% 100%, #e9e0f699, transparent 60%), #edf2fb",
-    dark: "radial-gradient(ellipse at 0% 0%, #24365788, transparent 55%), radial-gradient(ellipse at 95% 100%, #33274866, transparent 55%), #121b2d",
-  },
-};
+// 默认弱主题化：纯中性实色底，不强加彩色背景与强玻璃；后期主题包或壁纸可按需叠加。
+const defaultOverrides: ThemeOverrides = {};
 
 const storageKey = "vb-theme";
 // 自己选的皮肤；没有这一项表示跟随平台默认。
@@ -315,6 +302,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const p = paletteFor(dark, effectiveOverrides);
   const themedIcons = !!pick(overrides?.icons, dark);
   const wordmark = pick(overrides?.wordmark, dark);
+  const wpUrl = wallpaperURL(wallpaper);
 
   function setMode(m: ThemeMode) {
     setModeState(m);
@@ -351,39 +339,48 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       }}
     >
       {/* 关掉按钮文字自动加空格，“保存”不会显示成“保 存”。 */}
-      <ConfigProvider locale={zhCN} theme={themeConfig(p, dark, effectiveOverrides)} button={{ autoInsertSpace: false }}>
-        <CssVars dark={dark} p={p} o={effectiveOverrides} wallpaper={wallpaperURL(wallpaper)} />
+      <ConfigProvider locale={zhCN} theme={themeConfig(p, dark, effectiveOverrides, !!wpUrl)} button={{ autoInsertSpace: false }}>
+        <CssVars dark={dark} p={p} o={effectiveOverrides} wallpaper={wpUrl} />
         <AntApp>{children}</AntApp>
       </ConfigProvider>
     </ModeContext.Provider>
   );
 }
 
-// CssVars 把当前主题的颜色写到 :root 上，变量名沿用门户和模块原来那一套（--bg、--surface 等）。
-// 主题包设了背景或玻璃效果时，再在 <html> 上加 vb-has-bg、vb-glass，styles.css 据此让页面透出背景。
-// wallpaper 是选了平台壁纸时的壁纸网址，不管哪个皮肤或主题都用它代替背景，底下垫一层页面底色，图片没加载出来时不至于透明。
+// CssVars 把当前主题的颜色写到 :root 上，变量名沿用门户和模块原来那一套（--bg、--surface 等），
+// 同时补充语义化扩展变量，方便后续抽离为独立 UI 库的主题变量契约。
 function CssVars({ dark, p, o, wallpaper }: { dark: boolean; p: Palette; o?: ThemeOverrides; wallpaper: string }) {
   const { token } = antTheme.useToken();
+  const ext = dark ? APPLE_EXTENDED.dark : APPLE_EXTENDED.light;
   const background = wallpaper
     ? `url("${wallpaper}") center / cover no-repeat, ${token.colorBgLayout}`
     : (pick(o?.background, dark) ?? "");
-  const glass = glassOf(o);
+  const glass = glassOf(o) ?? (o === defaultOverrides && wallpaper ? DEFAULT_WALLPAPER_GLASS : null);
   const icons = pick(o?.icons, dark);
   useEffect(() => {
     const vars: Record<string, string> = {
       "--bg": token.colorBgLayout,
       "--surface": token.colorBgContainer,
+      "--surface-elevated": token.colorBgElevated,
+      "--surface-muted": ext.colorSurfaceMuted,
       "--text": token.colorText,
       "--muted": token.colorTextSecondary,
       "--border": token.colorBorderSecondary,
+      "--border-strong": token.colorBorder,
       "--accent": token.colorPrimary,
+      "--accent-soft": ext.accentSoft,
+      "--link": ext.colorLink,
+      "--success": token.colorSuccess,
+      "--warning": token.colorWarning,
       "--danger": token.colorError,
       "--radius": `${token.borderRadiusLG}px`,
       "--shadow": token.boxShadowTertiary,
+      "--popup-shadow": token.boxShadowSecondary,
       "--input-bottom": p.inputBottom,
       "--float-shadow": p.floatShadow,
       "--page-bg": background || token.colorBgLayout,
       "--glass-blur": `${glass?.blur ?? 0}px`,
+      "--font-sans": APPLE_FONT_STACK,
     };
     const root = document.documentElement;
     for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
@@ -393,9 +390,12 @@ function CssVars({ dark, p, o, wallpaper }: { dark: boolean; p: Palette; o?: The
       else root.style.removeProperty(k);
     }
     root.style.colorScheme = dark ? "dark" : "light";
+    root.dataset.colorMode = dark ? "dark" : "light";
+    root.classList.toggle("dark", dark);
     root.classList.toggle("vb-has-bg", !!background);
+    root.classList.toggle("vb-has-wallpaper", !!wallpaper);
     root.classList.toggle("vb-glass", !!glass);
     root.classList.toggle("vb-default-theme", o === defaultOverrides);
-  }, [token, dark, p.inputBottom, p.floatShadow, background, glass?.blur, o, icons?.bg, icons?.fg]);
+  }, [token, dark, ext, p.inputBottom, p.floatShadow, background, wallpaper, glass?.blur, o, icons?.bg, icons?.fg]);
   return null;
 }
