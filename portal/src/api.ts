@@ -467,7 +467,7 @@ export const api = {
   removeContact: (id: number) => request<void>("/api/platform/contacts/" + id, { method: "DELETE" }),
   apps: () => request<App[]>("/api/platform/apps"),
   authOptions: () => request<{ terms: string; privacy: string; allowRegistration?: boolean }>("/api/platform/auth/options"),
-  register: (input: { username: string; email?: string; password: string }) =>
+  register: (input: { username: string; password: string }) =>
     request<void>("/api/platform/auth/register", { method: "POST", body: JSON.stringify(input) }),
   login: (username: string, password: string, remember: boolean) =>
     request<Me>("/api/platform/auth/login", {

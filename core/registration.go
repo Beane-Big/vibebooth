@@ -41,7 +41,6 @@ func (s *Server) mountRegistration(mux *http.ServeMux) {
 		attempts.Fail(ip)
 		var in struct {
 			Username string `json:"username"`
-			Email    string `json:"email"`
 			Password string `json:"password"`
 		}
 		if !decodeJSON(w, r, &in) {
@@ -50,12 +49,6 @@ func (s *Server) mountRegistration(mux *http.ServeMux) {
 		username := strings.TrimSpace(in.Username)
 		if !usernamePattern.MatchString(username) {
 			writeError(w, http.StatusBadRequest, "账号须为 2–32 位字母、数字、下划线、点或连字符")
-			return
-		}
-		rawEmail := strings.TrimSpace(in.Email)
-		email := normalizeEmail(rawEmail)
-		if rawEmail != "" && email == "" {
-			writeError(w, http.StatusBadRequest, "请输入有效的邮箱地址")
 			return
 		}
 		if !validAuthPassword(in.Password) {
@@ -78,16 +71,15 @@ func (s *Server) mountRegistration(mux *http.ServeMux) {
 			internalError(w, err)
 			return
 		}
-		tag, err := tx.Exec(r.Context(), `INSERT INTO users (username, email, display_name, password_hash, roles, self_registered, person_id)
-			SELECT $1, NULLIF($2, ''), $1, $3, '{}', true, $4
-			WHERE $2 = '' OR NOT EXISTS (SELECT 1 FROM users WHERE lower(username) = $2)
-			ON CONFLICT DO NOTHING`, username, email, string(hash), personID)
+		tag, err := tx.Exec(r.Context(), `INSERT INTO users (username, display_name, password_hash, roles, self_registered, person_id)
+			VALUES ($1, $1, $2, '{}', true, $3)
+			ON CONFLICT DO NOTHING`, username, string(hash), personID)
 		if err != nil {
 			internalError(w, err)
 			return
 		}
 		if tag.RowsAffected() == 0 {
-			writeError(w, http.StatusConflict, "无法使用此账号或邮箱注册，请更换后重试。")
+			writeError(w, http.StatusConflict, "该账号已被使用，请更换后重试")
 			return
 		}
 		if err := tx.Commit(r.Context()); err != nil {

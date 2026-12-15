@@ -95,12 +95,12 @@ func TestContactsUserIsolation(t *testing.T) {
 		t.Fatal("another owner sees contacts")
 	}
 
-	// 精确添加：账号和邮箱都能解析到同一个用户；停用、不存在、自己都拒绝。
+	// 精确添加：只按账号解析；邮箱格式、停用、不存在、自己都拒绝。
 	for _, tc := range []struct {
 		identifier string
 		status     int
 	}{
-		{"stranger", 204}, {"stranger@example.com", 204}, {"unknown@example.com", 404},
+		{"stranger", 204}, {"stranger@example.com", 400}, {"unknown@example.com", 400},
 		{"missing", 404}, {"disabled", 404}, {"owner", 400}, {"bad@", 400},
 	} {
 		w := httptest.NewRecorder()

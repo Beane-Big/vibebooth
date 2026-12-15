@@ -273,7 +273,7 @@ export default function OnboardingGuide({
         {
           id: "contacts",
           title: "添加好友联系人",
-          desc: "通过账号或邮箱添加家人与朋友",
+          desc: "通过账号添加家人与朋友",
           action: "去添加",
           link: "/contacts",
         },

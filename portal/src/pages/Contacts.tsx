@@ -129,8 +129,8 @@ function ContactList({ me, onMeChanged, focusSelf }: { me: Me; onMeChanged: () =
     <Card title="联系人" loading={contacts === null && !error} styles={{ body: { padding: "0 0 8px" } }}>
       <Form form={form} onFinish={add} disabled={busy} style={{ padding: "0 16px" }}>
         <Space.Compact block>
-          <Form.Item name="identifier" style={{ flex: 1, minWidth: 0 }} rules={[{ required: true, whitespace: true, message: "请输入账号或邮箱" }]}>
-            <Input aria-label="账号或邮箱" placeholder="账号或邮箱" maxLength={254} autoCapitalize="none" spellCheck={false} />
+          <Form.Item name="identifier" style={{ flex: 1, minWidth: 0 }} rules={[{ required: true, whitespace: true, message: "请输入账号" }]}>
+            <Input aria-label="账号" placeholder="账号" maxLength={32} autoCapitalize="none" spellCheck={false} />
           </Form.Item>
           <Button type="primary" htmlType="submit" loading={busy}>添加</Button>
         </Space.Compact>

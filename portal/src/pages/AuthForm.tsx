@@ -2,16 +2,15 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Checkbox, ConfigProvider, Form, Input, Progress, theme, type InputProps } from "antd";
 import { CheckOutlined, EyeInvisibleOutlined, EyeOutlined } from "@ant-design/icons";
 import liquidBg from "../assets/liquid-bg.jpg";
-import { api, ApiError, type Me } from "../api";
+import { api, type Me } from "../api";
 import Beian from "../components/Beian";
 import { confirmRules } from "../password";
 import { useSiteInfo } from "../site";
 import "./Auth.css";
 
 type Mode = "login" | "register" | "complete";
-type Fields = { username: string; email?: string; password: string; confirm?: string; remember?: boolean };
+type Fields = { username: string; password: string; confirm?: string; remember?: boolean };
 const required = (message: string) => ({ required: true, message });
-const emailRule = { type: "email" as const, message: "请输入有效的邮箱地址" };
 const usernameRules = [required("请输入账号"), {
   pattern: /^[a-zA-Z0-9_.-]{2,32}$/, message: "账号须为 2–32 位字母、数字、下划线、点或连字符",
 }];
@@ -67,13 +66,11 @@ function AuthForm({ onLogin }: { onLogin: (user: Me) => void }) {
       if (mode === "login") {
         onLogin(await api.login(values.username, values.password, values.remember === true));
       } else if (mode === "register") {
-        await api.register({ username: values.username, email: values.email, password: values.password });
+        await api.register({ username: values.username, password: values.password });
         go("complete");
       }
     } catch (err) {
-      setError(mode === "login" && err instanceof ApiError && err.status === 401
-        ? "账号或密码不正确，请检查后重试。"
-        : err instanceof Error ? err.message : "操作失败，请稍后再试");
+      setError(err instanceof Error && err.message ? err.message : "操作失败，请稍后再试");
     } finally {
       setBusy(false);
     }
@@ -104,11 +101,6 @@ function AuthForm({ onLogin }: { onLogin: (user: Me) => void }) {
               rules={mode === "register" ? usernameRules : [required("请输入账号")]}>
               <Input size="large" autoComplete="username" autoCapitalize="none" spellCheck={false} />
             </Form.Item>
-            {mode === "register" && (
-              <Form.Item name="email" label="邮箱（选填）" rules={[emailRule]}>
-                <Input size="large" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} />
-              </Form.Item>
-            )}
             <Form.Item name="password" label="密码" rules={mode === "login" ? [required("请输入密码")] : passwordRules}>
               <PasswordField key={mode} size="large" placeholder="输入密码" autoComplete={mode === "login" ? "current-password" : "new-password"} />
             </Form.Item>

@@ -106,7 +106,7 @@ func (s *Server) handleContactRequests(w http.ResponseWriter, r *http.Request, m
 	writeJSON(w, http.StatusOK, items)
 }
 
-// handleAddContact 将账号或邮箱精确解析为平台用户，邮箱仅作为查找条件，不代表验证了邮箱归属。
+// handleAddContact 将账号精确解析为平台用户。
 // 若对方已经向自己发过好友请求，则直接双方互为好友；否则创建待对方确认的记录。
 func (s *Server) handleAddContact(w http.ResponseWriter, r *http.Request, me *User) {
 	var in struct {
@@ -117,19 +117,15 @@ func (s *Server) handleAddContact(w http.ResponseWriter, r *http.Request, me *Us
 	}
 	identifier := strings.TrimSpace(in.Identifier)
 	if identifier == "" {
-		writeError(w, http.StatusBadRequest, "请输入账号或邮箱")
+		writeError(w, http.StatusBadRequest, "请输入账号")
 		return
 	}
-	email := normalizeEmail(identifier)
-	if email == "" && !usernamePattern.MatchString(identifier) {
-		writeError(w, http.StatusBadRequest, "请输入有效的账号或邮箱")
+	if !usernamePattern.MatchString(identifier) {
+		writeError(w, http.StatusBadRequest, "请输入有效的账号")
 		return
 	}
-	// 同一邮箱添加和账号添加最终使用同一个用户 ID，数据库唯一约束避免重复。
 	var targetID int64
-	err := s.store.pool.QueryRow(r.Context(), `SELECT id FROM users
-        WHERE NOT disabled AND (($1<>'' AND email=$1) OR ($1='' AND username=$2))`,
-		email, identifier).Scan(&targetID)
+	err := s.store.pool.QueryRow(r.Context(), `SELECT id FROM users WHERE NOT disabled AND username=$1`, identifier).Scan(&targetID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "没有找到该用户")
 		return

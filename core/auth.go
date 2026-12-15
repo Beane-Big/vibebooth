@@ -65,13 +65,22 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	user, passwordHash, err := s.store.checkPassword(r.Context(), username, req.Password)
 	if err != nil {
-		internalError(w, err)
-		return
-	}
-	if user == nil {
-		s.recordLogin(r.Context(), username, false)
-		s.limiter.Fail(ip)
-		writeError(w, http.StatusUnauthorized, "用户名或密码错误")
+		switch {
+		case errors.Is(err, errUserNotFound):
+			s.recordLogin(r.Context(), username, false)
+			s.limiter.Fail(ip)
+			writeError(w, http.StatusUnauthorized, "该账号不存在")
+		case errors.Is(err, errUserDisabled):
+			s.recordLogin(r.Context(), username, false)
+			s.limiter.Fail(ip)
+			writeError(w, http.StatusForbidden, "该账号已停用")
+		case errors.Is(err, errInvalidPassword):
+			s.recordLogin(r.Context(), username, false)
+			s.limiter.Fail(ip)
+			writeError(w, http.StatusUnauthorized, "密码错误")
+		default:
+			internalError(w, err)
+		}
 		return
 	}
 
@@ -89,7 +98,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.recordLogin(r.Context(), username, created)
 	if !created {
 		s.limiter.Fail(ip)
-		writeError(w, http.StatusUnauthorized, "用户名或密码错误")
+		writeError(w, http.StatusUnauthorized, "密码错误")
 		return
 	}
 	s.limiter.Reset(ip)

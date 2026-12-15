@@ -795,9 +795,18 @@ func (s *Store) SetPermGrant(ctx context.Context, userID int64, module, perm str
 	return err
 }
 
+var (
+	errUserNotFound    = errors.New("该账号不存在")
+	errUserDisabled    = errors.New("该账号已停用")
+	errInvalidPassword = errors.New("密码错误")
+)
+
 // CheckPassword 校验用户名和密码，失败时返回 nil。
 func (s *Store) CheckPassword(ctx context.Context, username, password string) (*User, error) {
 	user, _, err := s.checkPassword(ctx, username, password)
+	if errors.Is(err, errUserNotFound) || errors.Is(err, errUserDisabled) || errors.Is(err, errInvalidPassword) {
+		return nil, nil
+	}
 	return user, err
 }
 
@@ -805,22 +814,25 @@ func (s *Store) checkPassword(ctx context.Context, username, password string) (*
 	var u User
 	var hash string
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, username, display_name, roles, person_id, password_hash FROM users WHERE username = $1 AND NOT disabled`, username).
-		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Roles, &u.PersonID, &hash)
+		`SELECT id, username, display_name, roles, person_id, password_hash, disabled FROM users WHERE username = $1`, username).
+		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Roles, &u.PersonID, &hash, &u.Disabled)
 	if errors.Is(err, pgx.ErrNoRows) {
-		// 用户不存在时也做一次比较，避免通过响应时间判断用户名是否存在。
 		bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
-		return nil, "", nil
+		return nil, "", errUserNotFound
 	}
 	if err != nil {
 		return nil, "", err
 	}
+	if u.Disabled {
+		bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+		return nil, "", errUserDisabled
+	}
 	if hash == "" {
 		bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
-		return nil, "", nil
+		return nil, "", errInvalidPassword
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		return nil, "", nil
+		return nil, "", errInvalidPassword
 	}
 	return &u, hash, nil
 }
